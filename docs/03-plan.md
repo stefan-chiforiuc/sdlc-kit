@@ -17,12 +17,12 @@
 ## Gate model (same for all authors)
 1. Local: pre-commit (secrets, format).
 2. PR: required CI checks + policy checks.
-3. Review: 2 human approvals (`team` profile; `solo` = 1 + delay, ADR 0002); CODEOWNERS for sensitive paths; agent approvals do not count.
+3. Review: 2 human approvals (`team`=2, `small`=1 non-author, `solo`=1 + delay; ADR 0002/0004); CODEOWNERS for sensitive paths; agent approvals do not count.
 4. Merge: protected branch, no bypass, linear history, signed commits optional.
+Emergency: recorded, human-only break-glass (ADR 0004).
 5. Release: protected environment, human approver, provenance attached.
 
 ## Open questions
-- Solo profile: confirm the 24h cooling-off default and exact wording of the report flag.
-- Agent label: confirm audit-only label (see ADR 0002) or drop it.
+- Break-glass: confirm follow-up window (3 working days) and who may be on the list.
 - Which stack presets (if any) beyond core, and when?
 - Pin policy for third-party actions/tools (SHA pinning, update cadence).

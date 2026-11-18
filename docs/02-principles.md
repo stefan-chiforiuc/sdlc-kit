@@ -9,3 +9,4 @@
 7. **Tool-agnostic core.** Policy as code and plain `AGENTS.md` first; per-platform and per-agent adapters are thin.
 8. **Auditable.** Agent actions and gate results are logged and attributable.
 9. **Small.** Each doc, rule and PR is small enough to review in minutes.
+10. **Bypass is recorded.** Emergencies may lower approval count, never security gates, only by named humans, always audited.
