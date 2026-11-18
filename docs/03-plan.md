@@ -25,6 +25,7 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 5. Release: protected environment, human approver, provenance attached.
 
 ## Open questions
+- CI unavailable (credits/outage): local pre-push fallback, and record merges made without green checks as break-glass?
 - Break-glass: confirm follow-up window (3 working days) and who may be on the list.
 - Which stack presets (if any) beyond core, and when?
 - Pin policy for third-party actions/tools (SHA pinning, update cadence).
