@@ -26,5 +26,14 @@ ok "doc size"
 for f in core/templates/AGENTS.md core/templates/CODEOWNERS core/templates/.github/PULL_REQUEST_TEMPLATE.md; do [ -f "$f" ] || bad "missing $f"; done; ok "templates"
 # 6 agents cannot be code owners (no 'bot'/'agent' handles in template)
 grep -Eqi '@[a-z0-9_-]*(bot|agent)' core/templates/CODEOWNERS && bad "agent in CODEOWNERS" || ok "codeowners humans"
+# 7 agent harness: settings valid JSON, guard blocks bad calls, skills/agents present
+python3 -c 'import json;json.load(open(".claude/settings.json"))' 2>/dev/null && ok "claude settings json" || bad "claude settings json"
+g=".claude/hooks/guard.sh"
+printf '{"command":"git push origin main"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks push main" || bad "guard blocks push main"
+printf '{"command":"git commit --no-verify"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks no-verify" || bad "guard blocks no-verify"
+printf '{"command":"gh pr merge 1"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks merge" || bad "guard blocks merge"
+printf '{"command":"git push -u origin claude/x"}' | sh $g 2>/dev/null; [ $? -eq 0 ] && ok "guard allows branch push" || bad "guard allows branch push"
+for f in .claude/skills/*/SKILL.md .claude/agents/*.md; do head -1 "$f" | grep -q '^---$' || bad "frontmatter $f"; done; ok "skills/agents"
+[ -f AGENTS.md ] && [ -f CLAUDE.md ] && ok "agent instructions" || bad "agent instructions"
 [ $fail -eq 0 ] && echo "HARNESS PASS" || echo "HARNESS FAIL"
 exit $fail

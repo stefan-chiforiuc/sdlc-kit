@@ -13,5 +13,6 @@ Status: planning. Start at [docs/01-what-is-sdlc.md](docs/01-what-is-sdlc.md), t
 | [04-tooling](docs/04-tooling.md) | Tool landscape and picks |
 | [05-architecture](docs/05-architecture.md) | Core + adapters extension model |
 | [06-core-usage](docs/06-core-usage.md) | Install and use the core |
+| [07-self-review](docs/07-self-review.md) | Audit of our own work, open items |
 | [adr/](docs/adr) | Decisions, one short file each |
 | [CONVENTIONS](docs/CONVENTIONS.md) | How we write and change things here |
