@@ -11,13 +11,10 @@ human_approvers := {a.user |
 	some a in input.pr.approvals
 	not is_agent(a.user)
 	profile.author_may_approve == true
-}
-
-human_approvers := {a.user |
+} | {a.user |
 	some a in input.pr.approvals
 	not is_agent(a.user)
 	a.user != input.pr.author
-	profile.author_may_approve == false
 }
 
 break_glass if {

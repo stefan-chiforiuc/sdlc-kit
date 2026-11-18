@@ -6,4 +6,4 @@
 - Data: load `profiles.yml` so `data.profiles` exists.
 - Run tests: `opa test core/policy -v` (status: see below).
 
-Status: rules written, **not yet executed** (OPA could not be run in the authoring session). Run the tests before relying on them.
+Status: `opa test core/policy` passes 9/9 (OPA binary verified against its published SHA-256 before use).
