@@ -47,8 +47,37 @@ deny contains msg if {
 deny contains msg if {
 	some c in input.pr.checks
 	c.required
-	c.status != "success"
+	not c.status in {"success", "unavailable"}
 	msg := sprintf("required check failed or pending: %s", [c.name])
+}
+
+# CI outage (ADR 0005): unavailable != failed. Needs strict local gate evidence bound to the head SHA.
+# Break-glass does NOT waive this: security evidence is never bypassable (principle 10).
+gates_ok if {
+	input.pr.local_gates.result == "PASS"
+	input.pr.local_gates.strict == true
+	input.pr.local_gates.sha == input.pr.head_sha
+}
+
+deny contains msg if {
+	some c in input.pr.checks
+	c.required
+	c.status == "unavailable"
+	not gates_ok
+	msg := sprintf("check unavailable and no strict local gate attestation for head sha: %s", [c.name])
+}
+
+# Recorded, not blocking: every merge that relied on an unavailable check (or used break-glass).
+audit contains msg if {
+	some c in input.pr.checks
+	c.required
+	c.status == "unavailable"
+	msg := sprintf("merged with unavailable check: %s (audit issue, review within %d days)", [c.name, object.get(input.config, "break_glass_followup_days", 3)])
+}
+
+audit contains msg if {
+	break_glass
+	msg := sprintf("break-glass by %s: %s", [input.pr.break_glass.invoker, input.pr.break_glass.reason])
 }
 
 deny contains msg if {
