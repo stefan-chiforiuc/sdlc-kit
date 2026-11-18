@@ -6,8 +6,11 @@ bad() { echo "FAIL $1"; fail=1; }
 
 # 1 hooks
 sh tests/hooks.sh >/dev/null && ok "hook tests" || bad "hook tests"
+# 1b gates
+sh tests/gates.sh >/dev/null && ok "gate tests" || bad "gate tests"
+sh core/gates/run.sh >/dev/null 2>&1 && ok "gates pass on this repo" || bad "gates pass on this repo"
 # 2 shell syntax
-for f in core/hooks/* tests/*.sh; do sh -n "$f" 2>/dev/null || bad "syntax $f"; done; ok "shell syntax"
+syn=0; for f in core/hooks/* core/gates/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
 # 3 policy tests (must run; a missing OPA is a failure, not a skip)
 opa=${OPA:-$(command -v opa)}
 if [ -z "$opa" ]; then bad "opa not found (set OPA=...)"
