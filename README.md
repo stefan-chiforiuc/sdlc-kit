@@ -11,5 +11,6 @@ Status: planning. Start at [docs/01-what-is-sdlc.md](docs/01-what-is-sdlc.md), t
 | [02-principles](docs/02-principles.md) | Rules every gate must follow |
 | [03-plan](docs/03-plan.md) | Phased roadmap and open questions |
 | [04-tooling](docs/04-tooling.md) | Tool landscape and picks |
+| [05-architecture](docs/05-architecture.md) | Core + adapters extension model |
 | [adr/](docs/adr) | Decisions, one short file each |
 | [CONVENTIONS](docs/CONVENTIONS.md) | How we write and change things here |
