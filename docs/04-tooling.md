@@ -16,6 +16,18 @@ Candidates, not final. Versions and current status must be verified before adopt
 | Agent controls | Claude Code permissions/hooks, sandboxing | agent | deny prod access, force PR flow |
 | Threat model | OWASP Top 10 for Agentic Applications | doc | map each risk to a gate |
 
+## Verified against official docs (2026-11-18)
+
+| Claim | Result | Source |
+|---|---|---|
+| Claude Code reads AGENTS.md | Yes, in place of CLAUDE.md; `@AGENTS.md` import in CLAUDE.md also works | [memory](https://code.claude.com/docs/en/memory) |
+| Skills live in `.claude/skills/<name>/SKILL.md`; commands still work | Yes | [skills](https://code.claude.com/docs/en/skills) |
+| Subagents in `.claude/agents/*.md`, `tools` comma-separated | Yes | [sub-agents](https://code.claude.com/docs/en/sub-agents) |
+| PreToolUse hook: stdin JSON `tool_input.command`, exit 2 blocks | Yes. A crashing hook does NOT block unless `onFailure: "block"` (needs recent Claude Code) | [hooks](https://code.claude.com/docs/en/hooks) |
+| Deny rules beat allow; `Bash(x:*)` valid at end | Yes. Deny rules are not a security boundary (other invocation forms bypass) | [permissions](https://code.claude.com/docs/en/permissions) |
+
+Consequence: client-side guards are convenience; server-side rules (Phase 3) are the gate.
+
 ## Research notes
 Sources were mostly vendor blogs; treat as consensus signals, confirm in official docs:
 - [Agent guardrails and approval tiers (Always/Ask/Never)](https://apptension.com/guides/ai-coding-harness-setup-agents-md-mcp-and-team-guardrails)

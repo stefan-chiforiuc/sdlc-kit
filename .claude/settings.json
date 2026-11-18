@@ -20,7 +20,13 @@
     "PreToolUse": [
       {
         "matcher": "Bash",
-        "hooks": [{ "type": "command", "command": "sh .claude/hooks/guard.sh" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh .claude/hooks/guard.sh",
+            "onFailure": "block"
+          }
+        ]
       }
     ]
   }
