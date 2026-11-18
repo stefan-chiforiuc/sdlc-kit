@@ -1,0 +1,37 @@
+{
+  "config": {
+    "profile": "team",
+    "agent_accounts": [
+      "ci-bot"
+    ],
+    "break_glass_users": [
+      "alice"
+    ],
+    "sensitive_paths": [
+      "policy/"
+    ]
+  },
+  "pr": {
+    "author": "ci-bot",
+    "approvals": [
+      {
+        "user": "ci-bot"
+      },
+      {
+        "user": "carol"
+      }
+    ],
+    "checks": [
+      {
+        "name": "tests",
+        "required": true,
+        "status": "success"
+      }
+    ],
+    "changed_paths": [
+      "src/app.js"
+    ],
+    "code_owner_approved": true,
+    "hours_since_last_push": 3
+  }
+}

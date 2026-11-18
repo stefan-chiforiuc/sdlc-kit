@@ -6,3 +6,4 @@
 - Decisions: add `docs/adr/NNNN-title.md` (Context, Decision, Consequences; ≤ 20 lines).
 - Every behavior change updates the relevant doc in the same commit.
 - Open questions go in `docs/03-plan.md`; resolve them via an ADR.
+- End of every phase: run `sh tests/run-all.sh` (needs `opa`; set `OPA=`). It must print `HARNESS PASS` before the phase is closed. New phases add their checks to it.
