@@ -1,0 +1,12 @@
+name: harness
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get OPA (pinned, checksum verified)
+        run: echo "OPA=$(sh tools/get-opa.sh)" >> "$GITHUB_ENV"
+      - run: sh tests/run-all.sh

@@ -1,0 +1,7 @@
+# Replace with real owners (humans or human teams, never agent accounts).
+# Sensitive paths require an owner's review.
+*                       @REPLACE-ME/maintainers
+/.github/               @REPLACE-ME/maintainers
+/AGENTS.md              @REPLACE-ME/maintainers
+/policy/                @REPLACE-ME/maintainers
+/core/                  @REPLACE-ME/maintainers
