@@ -1,0 +1,95 @@
+#!/bin/sh
+# Tests for adapters/agent/claude-code (guard.sh + settings.json) with sample PreToolUse JSON. Run: sh tests/agent-claude.sh
+# These test the hook script, not a live Claude Code session. Each section names the control it proves ("control: <id>");
+# the harness requires every enforced/partial control in the manifest to appear here.
+root=$(cd "$(dirname "$0")/.." && pwd); G="$root/adapters/agent/claude-code/guard.sh"; S="$root/adapters/agent/claude-code/settings.json"
+fail=0; ok() { printf 'ok   %s\n' "$1"; }; bad() { printf 'FAIL %s\n' "$1"; fail=1; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cd "$tmp" && git init -q . 2>/dev/null && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "chore: init"
+git checkout -q -b claude/feature
+esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+bash_json() { printf '{"tool_name":"Bash","tool_input":{"command":"%s","description":"x"}}' "$(esc "$1")"; }
+file_json() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$(esc "$1")"; }
+nb_json() { printf '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"%s"}}' "$(esc "$1")"; }
+run() { printf '%s' "$1" | sh "$G" 2>"$tmp/err" >"$tmp/out"; echo $?; }
+blocked_cmd() { [ "$(run "$(bash_json "$1")")" = 2 ] && ok "blocks: $1" || bad "should block: $1"; }
+allowed_cmd() { r=$(run "$(bash_json "$1")"); [ "$r" = 0 ] && [ ! -s "$tmp/out" ] && ok "allows: $1" || bad "should allow: $1 (rc=$r)"; }
+asks_cmd() { r=$(run "$(bash_json "$1")"); [ "$r" = 0 ] && grep -q '"permissionDecision":"ask"' "$tmp/out" && ok "asks human: $1" || bad "should ask: $1 (rc=$r)"; }
+blocked_file() { [ "$(run "$(file_json "$1")")" = 2 ] && ok "blocks edit: $1" || bad "should block edit: $1"; }
+allowed_file() { r=$(run "$(file_json "$1")"); [ "$r" = 0 ] && [ ! -s "$tmp/out" ] && ok "allows edit: $1" || bad "should allow edit: $1 (rc=$r)"; }
+asks_file() { r=$(run "$(file_json "$1")"); [ "$r" = 0 ] && grep -q '"permissionDecision":"ask"' "$tmp/out" && ok "asks human: $1" || bad "should ask: $1 (rc=$r)"; }
+blocked_nb() { [ "$(run "$(nb_json "$1")")" = 2 ] && ok "blocks notebook edit: $1" || bad "should block notebook edit: $1"; }
+asks_nb() { r=$(run "$(nb_json "$1")"); [ "$r" = 0 ] && grep -q '"permissionDecision":"ask"' "$tmp/out" && ok "asks human (notebook): $1" || bad "should ask (notebook): $1 (rc=$r)"; }
+
+# ---- control: no-direct-push-default
+for c in 'git push origin main' 'git push origin HEAD:main' 'git push -u origin master' 'git push origin +main' 'git push origin HEAD:refs/heads/main' \
+  'git push origin refs/heads/master' 'git -C . push origin main' 'git -c user.name=x push origin main' 'git push origin "main"' "git push origin 'main'" \
+  'git push origin main;ls' 'git push origin $(echo main)' 'git push --mirror' 'git push origin :main' 'git push --delete origin main' 'git push --all' \
+  'echo hi && git push origin main'; do blocked_cmd "$c"; done
+# ---- control: no-direct-push-default (force pushes)
+for c in 'git push --force origin claude/x' 'git push -f origin claude/x' 'git push --force-with-lease origin x' 'git push --force-if-includes origin x' \
+  'git push -fu origin x' 'git push -uf origin x' 'git push --forc origin x' 'git push origin +claude/x'; do blocked_cmd "$c"; done
+# ---- control: no-hook-bypass
+for c in 'git commit -m x --no-verify' 'git commit --no-ver -m x' 'git commit --no-v -m x' 'git push --no-verify origin x' 'git commit -n -m x' 'git commit -an -m x' 'git commit -nm x' \
+  'git config core.hooksPath /tmp/h' 'git -c core.hooksPath=/tmp/h commit -m x' 'GIT_CONFIG_COUNT=1 git commit -m x'; do blocked_cmd "$c"; done
+# ---- control: no-merge-approve
+for c in 'gh pr merge 1' 'gh pr review 1 --approve' 'curl -X PUT https://api.github.com/repos/o/r/pulls/4/merge' 'gh api -X PUT repos/o/r/pulls/3/merge' \
+  'curl -X POST https://api.github.com/repos/o/r/pulls/3/reviews'; do blocked_cmd "$c"; done
+# ---- control: no-platform-admin
+for c in 'GITHUB_TOKEN=t sh .sdlc/adapters/github/apply.sh apply --yes' 'sh adapters/platform/github/apply.sh apply --yes'; do blocked_cmd "$c"; done
+# ---- control: protect-sdlc-config (shell writes)
+for c in 'echo x > .sdlc/gates/run.sh' 'sed -i s/a/b/ .sdlc/gates/run.sh' 'rm .sdlc/MANIFEST' 'cp evil .claude/settings.json' 'echo x >> .git/hooks/pre-push' 'tee .claude/hooks/guard.sh' \
+  "python3 -c \"open('.sdlc/x','w')\"" 'perl -pi -e s/a/b/ .sdlc/config' 'dd of=.sdlc/config' 'cd .sdlc; echo x > config' 'cd .claude && echo x > settings.json' 'echo x > .git/config' \
+  'git checkout -- .sdlc/gates/run.sh' 'mv x .mcp.json' 'ln -s .sdlc s'; do blocked_cmd "$c"; done
+# ---- control: protect-sdlc-config (file tools, incl. NotebookEdit)
+for f in /p/.sdlc/gates/run.sh /p/.claude/settings.json /p/.claude/settings.local.json /p/.claude/hooks/guard.sh /p/.git/hooks/pre-push .sdlc/policy/profiles.yml \
+  /P/.SDLC/X 'C:\p\.sdlc\gates\run.sh' /p/src/../.sdlc/x /p/./.sdlc/x /p/.sdlc /p/.claude/hooks /p/.gitmodules /p/.mcp.json '~/x'; do blocked_file "$f"; done
+blocked_nb /p/.sdlc/x.ipynb; blocked_nb /p/.claude/settings.json
+[ "$(run '{"tool_name":"Edit","tool_input":{"file_path":"/p/.\u0073dlc/x"}}')" = 2 ] && ok "blocks unicode-escaped path" || bad "should block unicode-escaped path"
+# ---- control: ask-sensitive-paths
+for f in /p/CODEOWNERS /p/.github/workflows/ci.yml /p/AGENTS.md /p/CLAUDE.md /p/.claude/skills/x/SKILL.md /p/.claude/agents/a.md /p/.cursor/rules/x.mdc; do asks_file "$f"; done
+asks_nb /p/CODEOWNERS
+for c in 'echo x > CODEOWNERS' 'sed -i s/a/b/ .github/workflows/ci.yml' 'cp x AGENTS.md'; do asks_cmd "$c"; done
+mkdir -p .sdlc; printf '# project paths\ncore/policy/\n' > .sdlc/guard-ask-paths
+asks_file /p/core/policy/pr.rego; allowed_file /p/src/policy.txt; rm -r .sdlc
+# ---- second-review findings: new bypasses (all must block)
+raw_cmd() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1"; }
+blocked_raw() { [ "$(run "$(raw_cmd "$1")")" = 2 ] && ok "blocks raw: $1" || bad "should block raw: $1"; }
+allowed_raw() { r=$(run "$(raw_cmd "$1")"); [ "$r" = 0 ] && [ ! -s "$tmp/out" ] && ok "allows raw: $1" || bad "should allow raw: $1 (rc=$r)"; }
+# control: no-direct-push-default
+for c in '/usr/bin/git push origin main' '\git push origin main' 'git push --mirr' 'git push --mir' 'git push --del origin x' 'git push --al' 'git push --pru' \
+  'git push origin {main}' "git push origin 'refs/heads/*:refs/heads/*'" 'git push origin HEAD:refs/heads/ma*' 'git push origin m?in' 'git push -d origin x'; do blocked_cmd "$c"; done
+blocked_raw '\\u0067it push origin main'
+# control: no-merge-approve
+for c in 'gh pr review 3 -a' 'gh pr review 3 --app' 'gh pr review 3 -ra' 'gh api graphql -f query=mutation{mergePullRequest(input:{pullRequestId:1}){clientMutationId}}' \
+  'gh api graphql -f query=mutation{addPullRequestReview(input:{pullRequestId:1,event:APPROVE}){clientMutationId}}'; do blocked_cmd "$c"; done
+# control: no-platform-admin
+for c in 'gh api -X PUT repos/o/r/rulesets/1' 'curl -X PATCH https://api.github.com/repos/o/r/branches/main/protection' 'gh api --method DELETE repos/o/r/rulesets/1'; do blocked_cmd "$c"; done
+# control: protect-sdlc-config (more write verbs and path forms)
+for c in 'touch .claude/settings.json' 'mkdir .sdlc/x' 'unlink .sdlc/config' 'find .sdlc -delete' 'awk -i inplace 1 .sdlc/config' 'curl --output .sdlc/x http://x' 'tar -xf a.tar -C .sdlc' 'vim .sdlc/config'; do blocked_cmd "$c"; done
+for f in /r/.claude//settings.json /r/.claude//hooks/guard.sh /r/.sdlc//x .claude//settings.json; do blocked_file "$f"; done
+[ "$(run '{"tool_name":"Edit","tool_input":{"file_path":"docs/a\"/../.claude/settings.json"}}')" = 2 ] && ok "blocks path hidden behind an escaped quote" || bad "should block path behind escaped quote"
+# ---- second-review false positives (legitimate work must pass)
+allowed_raw 'git push -u origin feat\ngh pr create --body \"merge main later\"'
+allowed_raw 'git push origin feat\necho $(date)'
+allowed_raw 'git log -n 3\ngit commit --dry-run'
+allowed_raw 'git commit -m \"feat: add -n flag\"'
+allowed_raw 'git commit -m \"docs: touch .claude and mkdir .sdlc\"'
+allowed_raw 'git commit -F msg.txt'
+for c in 'git diff -- .claude/ > /tmp/p.patch' 'cat .claude/settings.json > /tmp/x' 'git log --oneline -n 5' 'git push origin claude/x'; do allowed_cmd "$c"; done
+blocked_raw 'git commit \"--no-verify\" -m x'
+# ---- must allow: legitimate work and near-misses
+for c in 'git push -u origin claude/x' 'git push origin HEAD' 'git push origin feature/main-menu' 'git push origin claude/develop-x' 'git push --tags' 'git push --follow-tags origin claude/x' \
+  'git commit -m "fix: tidy"' 'git commit -m "docs: mention .sdlc and .claude"' 'git commit -am "chore: x"' 'git status' 'git log --oneline' 'git add .sdlc' \
+  'sh .sdlc/gates/run.sh' 'cat .sdlc/config' 'cat .sdlc/config 2>/dev/null' 'ls -la .claude' 'grep -r foo .sdlc' 'git diff .sdlc' \
+  'sh adapters/platform/github/apply.sh plan' 'python3 tests/x.py' 'echo done' 'sh tests/run-all.sh 2>&1'; do allowed_cmd "$c"; done
+for f in /p/src/app.js /p/docs/readme.md /p/.sdlcx/file /p/src/sdlc.txt /p/.github-notes.txt /p/tests/x.sh; do allowed_file "$f"; done
+[ "$(run '{"tool_name":"Read","tool_input":{"path":"/x"}}')" = 0 ] && ok "other tools: no opinion" || bad "other tools: no opinion"
+# ---- control: no-direct-push-default (protected current branch, detected default branch)
+git checkout -q -b main 2>/dev/null; blocked_cmd 'git push origin HEAD'; blocked_cmd 'git push'; git checkout -q claude/feature
+git update-ref refs/remotes/origin/develop HEAD; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
+blocked_cmd 'git push origin develop'; allowed_cmd 'git push origin claude/develop-x'
+# ---- settings template
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); h=d["hooks"]["PreToolUse"]; assert {x["matcher"] for x in h}=={"Bash","Edit|Write|NotebookEdit"}; assert all(y["onFailure"]=="block" for x in h for y in x["hooks"]); assert any("push --force" in r for r in d["permissions"]["deny"])' "$S" 2>/dev/null && ok "settings.json: valid, both matchers, onFailure=block, deny rules" || bad "settings.json structure"
+grep -q '\.sdlc/agents/claude-code/guard.sh' "$S" && ok "settings.json points at installed guard" || bad "settings.json guard path"
+exit $fail

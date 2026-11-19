@@ -6,3 +6,5 @@
 /policy/                @REPLACE-ME/maintainers
 /core/                  @REPLACE-ME/maintainers
 /.sdlc/                 @REPLACE-ME/maintainers
+/.claude/               @REPLACE-ME/maintainers
+/.cursor/               @REPLACE-ME/maintainers

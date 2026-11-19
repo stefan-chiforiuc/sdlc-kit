@@ -1,0 +1,30 @@
+# Agent adapters (Phase 4)
+
+Agents get the same gates as humans. Adapters (`adapters/agent/*`) add client-side convenience controls and instructions; the gates that count are server-side (docs/09). Install with `--agent claude,copilot,cursor,codex` (docs/10).
+
+Each adapter declares every control in `core/policy/agent-controls.yml`: `enforced` (no known bypass class), `partial` (common forms blocked, known bypasses), `advisory` (instructions only), `unsupported`. The harness requires `enforced`/`partial` to have a test that names the control.
+
+| Control | claude-code | copilot | cursor | codex / AGENTS.md |
+|---|---|---|---|---|
+| instructions-loaded | advisory | advisory | advisory (unverified) | advisory (unverified) |
+| no-direct-push-default | partial | unsupported | unsupported | unsupported |
+| no-hook-bypass | partial | unsupported | unsupported | unsupported |
+| no-merge-approve | partial | unsupported | unsupported | unsupported |
+| no-platform-admin | partial | unsupported | unsupported | unsupported |
+| protect-sdlc-config | partial | unsupported | unsupported | unsupported |
+| ask-sensitive-paths | partial | unsupported | unsupported | unsupported |
+
+**Claude Code**: `guard.sh` (PreToolUse for Bash and Edit|Write|NotebookEdit) parses git commands and blocks pushes to the default branch (refspecs, `+`, quotes, `-C`/`-c`, protected current branch), force pushes, skipped hooks (incl. abbreviations, `commit -n`, `core.hooksPath`, `GIT_CONFIG*`), PR merge/approve, ruleset `apply`, and edits to `.sdlc/`, `.claude/settings*.json`, `.claude/hooks/`, `.git/`; it prompts a human for CODEOWNERS, `.github/`, AGENTS.md, CLAUDE.md, skills, agents, `.cursor/` and any prefix in `.sdlc/guard-ask-paths`. Also `CLAUDE.md`, skills `pr-ready` and `verify-tool`, agent `gate-reviewer`. `check` fails if the hook is not wired (both matchers, `onFailure=block`) or project/local settings set `disableAllHooks`.
+
+**Copilot / Cursor / Codex**: pointer files to AGENTS.md only (Copilot path verified in GitHub docs; Cursor format unverified; Codex needs no file).
+
+Known gaps (guard is a seatbelt, not a boundary):
+- Script interpreters writing files indirectly (`python script.py`), aliases, other API clients, symlinks, and env tricks beyond `GIT_CONFIG*` can evade it.
+- Command text inside quotes is matched too: `echo "git push origin main"` is blocked (only `-m` commit-message payloads are exempt). Pipelines and heredoc bodies are split into segments, so unusual layouts can still false-positive.
+- Covered only by pattern, not by parsing: `gh api`/`curl` calls to merge, review or change rulesets/branch protection (REST paths, a few GraphQL mutations). Other API clients are not.
+- User settings, `--settings` flags and managed settings can override project hooks; `check` cannot see them. Org-wide enforcement needs Claude Code managed settings.
+- The block path was confirmed live once; "ask" and the rest were tested with sample hook JSON only.
+- `check` wiring is a structural grep in `sdlc.sh` (exact JSON parsing in `sdlc.ps1`, unverified). `.sdlc/config` is editable, so an installed guard is checked even if `agent=` omits it.
+- A modified guard fails `check` (hash-tracked); a human changes it in a reviewed PR. In this repo the guard also protects its own copy, so syncing it needs a human.
+
+Add an agent: `adapters/agent/<name>/manifest.yml` declaring all controls (+ files), wire it into both installers' `--agent` list and `check`.

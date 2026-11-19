@@ -1,0 +1,21 @@
+kind: agent
+name: claude-code
+detect: {files: [CLAUDE.md, .claude/settings.json]}
+provides:
+  managed: [guard.sh, settings.json, manifest.yml]     # copied to .sdlc/agents/claude-code/ (hash-tracked)
+  project: [CLAUDE.md, .claude/settings.json, .claude/skills/*, .claude/agents/gate-reviewer.md]   # created only if absent
+verified_by: tests/agent-claude.sh                     # must mention "control: <id>" for every enforced/partial control
+controls:
+  - instructions-loaded: advisory        # CLAUDE.md imports AGENTS.md (mechanism verified in Claude Code docs); a model can still ignore instructions
+  - no-direct-push-default: partial      # parses git segments (refspecs, +, quotes, -C/-c, force flags, protected current branch); known gaps below
+  - no-hook-bypass: partial              # --no-v* abbreviations, commit -n forms, core.hooksPath, GIT_CONFIG*
+  - no-merge-approve: partial            # gh pr merge/review --approve and pulls/N/(merge|reviews) API paths; other API clients not covered
+  - no-platform-admin: partial           # apply.sh ... apply
+  - protect-sdlc-config: partial         # file tools (Edit/Write/NotebookEdit) solid; shell writes are heuristic
+  - ask-sensitive-paths: partial         # hook asks for CODEOWNERS, .github/, AGENTS.md, CLAUDE.md, skills, agents, .cursor, and .sdlc/guard-ask-paths entries; not tested live
+limits:
+  - hook parses command text; script interpreters writing files indirectly (python script.py), aliases, other API clients, symlinks and env tricks can evade it. Server-side rules are the gate.
+  - command text inside quotes is matched too, so echo "git push origin main" or a commit message naming a forbidden flag is blocked (false positive)
+  - a crashing hook only blocks when settings set onFailure=block (needs a recent Claude Code; template sets it)
+  - user settings, --settings flags and managed settings can override project hooks; check cannot see them. Use managed settings for org enforcement.
+  - the block path was confirmed live once in a real session; the ask path and the rest were tested with sample hook JSON only

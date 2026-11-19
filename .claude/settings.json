@@ -27,6 +27,16 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh .claude/hooks/guard.sh",
+            "onFailure": "block"
+          }
+        ]
       }
     ]
   }

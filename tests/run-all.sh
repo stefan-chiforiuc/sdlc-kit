@@ -25,8 +25,29 @@ for t in --target --profile --platform --agent --owners --license --dry-run --fo
 done
 [ -f tests/installer.ps1 ] || { bad "tests/installer.ps1 missing"; par=1; }
 [ $par -eq 0 ] && ok "installer surface check (sh/ps1 share flags and tokens; substring match only)"
+sh tests/agent-claude.sh >/dev/null && ok "claude-code adapter tests" || bad "claude-code adapter tests"
+# agent adapter contract: every agent manifest declares every control with a valid status; enforced/partial need an existing test that names the control
+ac=0; cl=$(grep -- '- id:' core/policy/agent-controls.yml | awk '{print $3}')
+[ -n "$cl" ] || { bad "no controls in agent-controls.yml"; ac=1; }
+for m in adapters/agent/*/manifest.yml; do
+  for cid in $cl; do
+    st=$(sed -n "s/^  - $cid: *\([a-z]*\).*/\1/p" "$m" | head -1)
+    case "$st" in enforced|partial|advisory|unsupported) ;; *) bad "$m: control $cid missing or invalid status"; ac=1 ;; esac
+    case "$st" in enforced|partial)
+      vb=$(sed -n 's/^verified_by: *\([^ #]*\).*/\1/p' "$m" | head -1)
+      [ -f "$vb" ] || { bad "$m: $cid is $st without an existing verified_by test"; ac=1; continue; }
+      grep -q "control: $cid" "$vb" || { bad "$m: $vb does not mention 'control: $cid'"; ac=1; } ;;
+    esac
+  done
+  # every adapter must be reachable via the installer's --agent list (claude-code is exposed as 'claude')
+  an=$(basename "$(dirname "$m")"); [ "$an" = claude-code ] && an=claude
+  grep -q "$an" installer/sdlc.sh && grep -q "$an" installer/sdlc.ps1 || { bad "adapter $an is not wired into installer sh/ps1"; ac=1; }
+done
+[ $ac -eq 0 ] && ok "agent adapter contract"
+# dogfood: this repo's Claude guard is the adapter's guard (single source of truth)
+cmp -s adapters/agent/claude-code/guard.sh .claude/hooks/guard.sh && ok "repo guard == adapter guard" || bad "repo guard differs from adapters/agent/claude-code/guard.sh"
 # 2 shell syntax
-syn=0; for f in core/hooks/* core/gates/*.sh adapters/platform/*/*.sh installer/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
+syn=0; for f in core/hooks/* core/gates/*.sh adapters/platform/*/*.sh adapters/agent/*/*.sh installer/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
 # 3 policy tests (must run; a missing OPA is a failure, not a skip)
 opa=${OPA:-$(command -v opa)}
 if [ -z "$opa" ]; then bad "opa not found (set OPA=...)"
