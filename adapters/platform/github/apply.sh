@@ -5,7 +5,9 @@
 # plan needs no token or network. apply needs Administration:write and is for a human admin, never an agent.
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd)
 . "$here/lib.sh"
-prof_file=${SDLC_PROFILES:-$root/core/policy/profiles.yml}
+# profiles: installed layout (.sdlc/policy) or kit layout (core/policy)
+if [ -f "$here/../../policy/profiles.yml" ]; then prof_default="$here/../../policy/profiles.yml"; else prof_default="$root/core/policy/profiles.yml"; fi
+prof_file=${SDLC_PROFILES:-$prof_default}
 
 profile=${SDLC_PROFILE:-$(awk '/^defaults:/{d=1} d&&/profile:/{print $2; exit}' "$prof_file")}
 valid "$profile" '^[a-z0-9_-]+$' || die "invalid profile"

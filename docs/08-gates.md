@@ -9,11 +9,11 @@ Exit codes per gate: 0 pass, 1 fail, 3 enhanced tool missing (WARN, or FAIL when
 | sast | no pipe-to-shell / `eval` in scripts and workflows | semgrep |
 | deps | CI actions pinned to full commit SHA | osv-scanner |
 | license | LICENSE file present | - |
-| sbom | - | syft -> `.sdlc/sbom.cdx.json` |
+| sbom | - | syft -> `.sdlc/out/sbom.cdx.json` |
 
 - `core/hooks/pre-push` runs all gates before any push (works without hosted CI).
-- Result line is saved in `.sdlc/attestation` (evidence, not proof).
+- Result line is saved in `.sdlc/out/attestation` (evidence, not proof).
 - CI outage: check status `unavailable` needs a strict PASS attestation for the head SHA (not waived by break-glass), plus human approvals, and is audited (ADR 0005).
 - Limits: baseline secrets scan covers tracked files and HEAD, not history; a human can skip `pre-push` by skipping hooks or point it elsewhere via `SDLC_GATES`; agents are blocked from both by the guard hook.
-- Windows: use Git Bash for now; PowerShell parity in Phase 5.
+- Windows: gates run under sh (Git for Windows); installer in docs/10 (PowerShell script UNVERIFIED).
 - Add a gate: drop `name.sh` in `core/gates/`, add it to the list in `run.sh`, add a test in `tests/gates.sh`.

@@ -16,7 +16,7 @@ reason() { out=$(run sh $G 2>&1); rc=$?; [ $rc -eq 1 ] && echo "$out" | grep -q 
 newrepo
 run sh $G >/dev/null 2>&1; [ $? -eq 0 ] && ok "clean repo passes (warnings)" || bad "clean repo passes"
 SDLC_STRICT=1 run sh $G >/dev/null 2>&1; [ $? -eq 1 ] && ok "strict fails when scanners missing" || bad "strict fails when scanners missing"
-[ -f .sdlc/attestation ] && ok "attestation written" || bad "attestation written"
+[ -f .sdlc/out/attestation ] && ok "attestation written" || bad "attestation written"
 printf 'k=AKIA%s\n' ABCDEFGHIJKLMNOP > s.txt; git add s.txt
 reason "possible secret" && ok "secret fails" || bad "secret fails"
 newrepo; mkdir -p .github/workflows; printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n' > .github/workflows/x.yml; git add -A

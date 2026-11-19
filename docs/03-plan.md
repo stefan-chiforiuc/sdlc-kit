@@ -9,7 +9,7 @@
 | 2 ✅ | Local-first gates | Native gate scripts (secrets, SAST, deps, license, SBOM), pre-push hook, CI outage policy (ADR 0005); CI only calls them |
 | 3 ✅ | GitHub adapter | `apply.sh plan/apply/check`: ruleset per profile, agent-no-admin and drift check, audit issues (ADR 0006). Environments with required reviewers: still open |
 | 4 | Agent adapters | Claude Code (`CLAUDE.md` -> imports `AGENTS.md`, hooks, permission allow/deny list), then Copilot/Cursor/Codex pointers |
-| 5 | Installer | Native `sdlc.sh` + `sdlc.ps1` (ADR 0003): `init`, `apply`, `check`, `--dry-run`; non-destructive merge |
+| 5 ✅/⚠ | Installer | `sdlc.sh` verified (67 tests, 2 review passes); `sdlc.ps1` written, UNVERIFIED on Windows (ADR 0003, 0007): `init`, `check`, `--dry-run`, non-destructive, tamper detection |
 | 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR |
 | 7 | Release & audit | Signed artifacts, provenance (SLSA/Sigstore), agent action log, Scorecard in CI |
 | 8 | Other platforms | GitLab/Azure DevOps adapters |
@@ -25,6 +25,8 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 5. Release: protected environment, human approver, provenance attached.
 
 ## Open questions
+- Run `tests/installer.ps1` on Windows and fix findings (Phase 5 is not closed for Windows until then).
+- Phase 4 (agent adapters beyond `--agent claude`), environments with required reviewers, strict CI scanners.
 - Strict mode in CI needs gitleaks/semgrep/osv-scanner/syft installed and pinned (verify-tool).
 - Break-glass: confirm follow-up window (3 working days) and who may be on the list.
 - Which stack presets (if any) beyond core, and when?

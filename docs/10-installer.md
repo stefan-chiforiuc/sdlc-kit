@@ -1,0 +1,24 @@
+# Installer (Phase 5)
+
+Run from a checkout of this kit, against your project (a git repo). Linux / Git Bash:
+`sh installer/sdlc.sh init --dry-run` then `sh installer/sdlc.sh init --owners @org/team`
+Windows: `powershell -File installer\sdlc.ps1 init --dry-run` (UNVERIFIED, see below).
+
+| Command / flag | Effect |
+|---|---|
+| `init` | Install the kit; detects platform (github from `origin`) and stack (report only) |
+| `check` | Managed files intact, hooks on, AGENTS.md, the last CODEOWNERS rule matching `.sdlc/` has an owner (last match wins) and no configured agent is an owner, gates pass; prints license opt-out and profile/break-glass/agent settings; non-zero on any problem |
+| `--dry-run` | Print `COPY/UPDATE/KEEP/SKIP` actions, write nothing |
+| `--profile team\|small\|solo` | Approval profile written to `.sdlc/policy/profiles.yml` (once) |
+| `--owners @org/team` | Create CODEOWNERS (humans only); omitted = TODO, not a placeholder file |
+| `--agent claude` | Add `CLAUDE.md` importing `AGENTS.md` |
+| `--license none` | Opt out of the LICENSE gate (recorded) |
+| `--force` / `--no-hooks` / `--platform none` | Restore modified kit files / skip hooks / skip adapter |
+
+Safety: refuses to write through symlinks; never overwrites your files; kit files you modified are kept and `check` flags them; existing `core.hooksPath` is respected (ADR 0007).
+After init: review `.sdlc/adapters/github/apply.sh plan`, fill `AGENTS.md`, set `break_glass_users` and `agent_accounts`, commit `.sdlc/`.
+
+`check` is drift detection, not tamper-proofing: anyone who can edit the kit can edit `MANIFEST`. The real control is a code owner reviewing every `.sdlc/` change (CODEOWNERS must cover it) plus server-side rules. `check` runs gates only when kit files are intact; do not run it on an untrusted checkout. `--owners` accepts any `@name`; "humans only" is enforced only for accounts listed in `agent_accounts` (flow list `[a, b]`).
+
+Windows status: `sdlc.ps1` and `tests/installer.ps1` are written but UNVERIFIED (not run yet). Run the test script once and report failures. Scripts need `git add --chmod=+x` for Linux users (init prints it).
+Do not pipe a download into a shell; clone the kit at a tag and run the script (our sast gate forbids it).

@@ -13,4 +13,4 @@ Hosted CI can be unavailable (PR #1 merged with a red check: no Actions credits)
 - `failed` checks stay non-bypassable.
 
 ## Consequences
-The attestation (`.sdlc/attestation`) is self-reported evidence, not proof (strict means all scanners ran); the human reviewer and a later CI rerun are the backstop.
+The attestation (`.sdlc/out/attestation`) is self-reported evidence, not proof (strict means all scanners ran); the human reviewer and a later CI rerun are the backstop.
