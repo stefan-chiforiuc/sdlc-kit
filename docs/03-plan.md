@@ -7,7 +7,7 @@
 | 0 | Foundations | Docs, principles, ADRs (this commit) |
 | 1 ✅ | Core policy pack | `AGENTS.md` template, PR/issue templates, CODEOWNERS template, pre-commit (gitleaks, lint), commit/PR lint, `policy/` (OPA/Conftest rules, e.g. "agents cannot be sole approver", protected paths) |
 | 2 ✅ | Local-first gates | Native gate scripts (secrets, SAST, deps, license, SBOM), pre-push hook, CI outage policy (ADR 0005); CI only calls them |
-| 3 | GitHub adapter | `sdlc apply` script: sets rulesets, required checks, required human review, code owners, environments with required reviewers, restricted agent token scopes; drift check |
+| 3 ✅ | GitHub adapter | `apply.sh plan/apply/check`: ruleset per profile, agent-no-admin and drift check, audit issues (ADR 0006). Environments with required reviewers: still open |
 | 4 | Agent adapters | Claude Code (`CLAUDE.md` -> imports `AGENTS.md`, hooks, permission allow/deny list), then Copilot/Cursor/Codex pointers |
 | 5 | Installer | Native `sdlc.sh` + `sdlc.ps1` (ADR 0003): `init`, `apply`, `check`, `--dry-run`; non-destructive merge |
 | 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR |

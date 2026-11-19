@@ -9,8 +9,16 @@ sh tests/hooks.sh >/dev/null && ok "hook tests" || bad "hook tests"
 # 1b gates
 sh tests/gates.sh >/dev/null && ok "gate tests" || bad "gate tests"
 sh core/gates/run.sh >/dev/null 2>&1 && ok "gates pass on this repo" || bad "gates pass on this repo"
+sh tests/github-adapter.sh >/dev/null && ok "github adapter tests" || bad "github adapter tests"
+# adapter contract: every adapter manifest must satisfy every core gate (anchored, non-vacuous)
+gl=$(grep -- '- id:' core/policy/gates.yml | awk '{print $3}'); con=0
+[ -n "$gl" ] || { bad "no gates found in gates.yml"; con=1; }
+for m in adapters/platform/*/manifest.yml; do
+  for gid in $gl; do grep -Eq "^  - $gid( |$)" "$m" || { bad "$m missing gate $gid"; con=1; }; done
+done
+[ $con -eq 0 ] && ok "adapter contract"
 # 2 shell syntax
-syn=0; for f in core/hooks/* core/gates/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
+syn=0; for f in core/hooks/* core/gates/*.sh adapters/platform/*/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
 # 3 policy tests (must run; a missing OPA is a failure, not a skip)
 opa=${OPA:-$(command -v opa)}
 if [ -z "$opa" ]; then bad "opa not found (set OPA=...)"
@@ -35,6 +43,7 @@ g=".claude/hooks/guard.sh"
 printf '{"command":"git push origin main"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks push main" || bad "guard blocks push main"
 printf '{"command":"git commit --no-verify"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks no-verify" || bad "guard blocks no-verify"
 printf '{"command":"gh pr merge 1"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks merge" || bad "guard blocks merge"
+printf '{"command":"GITHUB_TOKEN=t sh adapters/platform/github/apply.sh apply --yes"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks ruleset apply" || bad "guard blocks ruleset apply"
 printf '{"command":"git push -u origin claude/x"}' | sh $g 2>/dev/null; [ $? -eq 0 ] && ok "guard allows branch push" || bad "guard allows branch push"
 for f in .claude/skills/*/SKILL.md .claude/agents/*.md; do head -1 "$f" | grep -q '^---$' || bad "frontmatter $f"; done; ok "skills/agents"
 [ -f AGENTS.md ] && [ -f CLAUDE.md ] && ok "agent instructions" || bad "agent instructions"
