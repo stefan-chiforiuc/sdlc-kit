@@ -15,5 +15,6 @@ Status: planning. Start at [docs/01-what-is-sdlc.md](docs/01-what-is-sdlc.md), t
 | [06-core-usage](docs/06-core-usage.md) | Install and use the core |
 | [07-self-review](docs/07-self-review.md) | Audit of our own work, open items |
 | [08-gates](docs/08-gates.md) | Local-first gates |
+| [09-github-adapter](docs/09-github-adapter.md) | GitHub platform adapter |
 | [adr/](docs/adr) | Decisions, one short file each |
 | [CONVENTIONS](docs/CONVENTIONS.md) | How we write and change things here |

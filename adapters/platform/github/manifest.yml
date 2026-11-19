@@ -1,0 +1,22 @@
+kind: platform
+name: github
+detect:
+  remote_matches: "github.com"
+provides:
+  ruleset: ruleset.tpl.json        # rendered per profile by apply.sh
+  commands: [plan, apply, check]
+  audit: audit-issue.sh
+satisfies:
+  - human-approval        # pull_request rule: approvals from profile, last-push approval, code owners
+  - no-bypass             # bypass_actors empty unless a break-glass team is configured
+  - required-checks       # required_status_checks
+  - protected-branch      # deletion + non_fast_forward + required_linear_history
+  - code-owner-review     # require_code_owner_review
+  - break-glass-recorded  # bypass_mode=pull_request (GitHub docs: only 'exempt' skips the bypass audit entry); audit-issue.sh opens the issue
+  - agent-no-admin        # check verifies agent accounts are not admin/maintain
+limits:
+  - agent-no-admin: check reads collaborator permission/role_name; role_name values UNVERIFIED; custom roles, team grants and org-owner paths are not detected
+  - check is a substring drift check on the API response, not a full semantic diff; rulesets lookup is by name (org-level rulesets with the same name may confuse it)
+  - the agent guard hook blocks agent sessions from running apply; a token with Administration:write can still run it elsewhere, so never give one to an agent
+  - solo profile: GitHub cannot let an author approve their own PR; ruleset uses 0 approvals + required checks (cooling-off is policy-only)
+  - no hosted CI: required checks cannot be reported; see docs/09-github-adapter.md

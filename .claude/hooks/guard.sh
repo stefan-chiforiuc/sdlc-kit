@@ -8,4 +8,5 @@ case "$in" in *"git push"*)
 esac
 printf '%s' "$in" | grep -q -- '--no-verify' && block "--no-verify is not allowed"
 printf '%s' "$in" | grep -Eq 'gh pr (merge|review --approve)' && block "agents cannot merge or approve"
+printf '%s' "$in" | grep -Eq 'apply\.sh[^"]* apply' && block "agents cannot apply platform rulesets; a human admin runs apply"
 exit 0
