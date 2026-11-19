@@ -1,0 +1,16 @@
+kind: agent
+name: cursor
+detect: {files: [.cursor/rules/sdlc.mdc]}
+provides:
+  project: [.cursor/rules/sdlc.mdc]     # created only if absent
+verified_by: none
+controls:
+  - instructions-loaded: advisory        # UNVERIFIED: .cursor/rules/*.mdc with alwaysApply not checked against Cursor docs (host not reachable)
+  - no-direct-push-default: unsupported  # no client-side hook mechanism used; server-side rules are the gate
+  - no-hook-bypass: unsupported
+  - no-merge-approve: unsupported
+  - no-platform-admin: unsupported
+  - protect-sdlc-config: unsupported
+  - ask-sensitive-paths: unsupported
+limits:
+  - UNVERIFIED rule format; instructions shape behavior but do not enforce it

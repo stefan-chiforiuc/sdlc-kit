@@ -1,0 +1,16 @@
+kind: agent
+name: codex
+detect: {files: [AGENTS.md]}
+provides:
+  project: []     # no files: Codex and other AGENTS.md-aware agents read AGENTS.md itself
+verified_by: none
+controls:
+  - instructions-loaded: advisory        # UNVERIFIED in this project: AGENTS.md support not checked against each tool's docs (hosts not reachable)
+  - no-direct-push-default: unsupported  # server-side rules are the gate
+  - no-hook-bypass: unsupported
+  - no-merge-approve: unsupported
+  - no-platform-admin: unsupported
+  - protect-sdlc-config: unsupported
+  - ask-sensitive-paths: unsupported
+limits:
+  - any agent that reads AGENTS.md gets the rules as instructions only; enforcement is server-side

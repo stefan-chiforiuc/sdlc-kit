@@ -1,0 +1,14 @@
+# Abstract controls an agent adapter must declare. See docs/11-agent-adapters.md.
+# Status: enforced    = a mechanism with no known bypass class, backed by a test
+#         partial     = blocked for common forms, known bypasses exist (client-side hooks are always this), backed by a test
+#         advisory    = instructions only (the model may ignore them)
+#         unsupported = nothing here; rely on server-side gates
+# enforced/partial need the adapter's verified_by test to mention "control: <id>". Agent-side controls are convenience; the real gates are server-side (docs/04-tooling.md).
+controls:
+  - id: instructions-loaded      # the agent reads AGENTS.md rules
+  - id: no-direct-push-default   # agent cannot push to the default branch
+  - id: no-hook-bypass           # agent cannot skip hooks (skip flags, hooksPath)
+  - id: no-merge-approve         # agent cannot merge or approve PRs
+  - id: no-platform-admin        # agent cannot apply rulesets or change admin settings
+  - id: protect-sdlc-config      # agent cannot edit .sdlc/, its own guard, settings or git hooks
+  - id: ask-sensitive-paths      # a human is prompted before CODEOWNERS/.github/AGENTS.md changes
