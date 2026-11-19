@@ -18,4 +18,10 @@ Findings from auditing our own work, and what was done or is planned.
 
 Guard hook is best-effort text matching; real enforcement is server-side rules (Phase 3).
 | 12 | Hook crash would not block | Fixed: `onFailure: block` set |
-| 13 | CI log unreadable from agent session (host blocked) | Open: see PR notes |
+| 13 | CI failed in 2s: no Actions credits (billing), not a code fault. PR #1 merged by the human with the check red | Lesson: a hosted CI gate can be unavailable; keep a local fallback (see below) |
+
+## Lesson: CI availability
+A required gate that cannot run is either a blocker or a bypass. Decide per project:
+- Local fallback: a `pre-push` hook running `tests/run-all.sh` (proposed, Phase 2).
+- Self-hosted or alternative runner documented in the platform adapter.
+- A red or missing required check merged by a human should be recorded like break-glass (ADR 0004).

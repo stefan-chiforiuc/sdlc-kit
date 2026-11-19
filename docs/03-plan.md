@@ -6,7 +6,7 @@
 |---|---|---|
 | 0 | Foundations | Docs, principles, ADRs (this commit) |
 | 1 ✅ | Core policy pack | `AGENTS.md` template, PR/issue templates, CODEOWNERS template, pre-commit (gitleaks, lint), commit/PR lint, `policy/` (OPA/Conftest rules, e.g. "agents cannot be sole approver", protected paths) |
-| 2 | CI gates | Reusable workflows: secrets, SAST (Semgrep/CodeQL), dependency scan + review, SBOM, license check, tests hook per stack |
+| 2 ✅ | Local-first gates | Native gate scripts (secrets, SAST, deps, license, SBOM), pre-push hook, CI outage policy (ADR 0005); CI only calls them |
 | 3 | GitHub adapter | `sdlc apply` script: sets rulesets, required checks, required human review, code owners, environments with required reviewers, restricted agent token scopes; drift check |
 | 4 | Agent adapters | Claude Code (`CLAUDE.md` -> imports `AGENTS.md`, hooks, permission allow/deny list), then Copilot/Cursor/Codex pointers |
 | 5 | Installer | Native `sdlc.sh` + `sdlc.ps1` (ADR 0003): `init`, `apply`, `check`, `--dry-run`; non-destructive merge |
@@ -25,6 +25,7 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 5. Release: protected environment, human approver, provenance attached.
 
 ## Open questions
+- Strict mode in CI needs gitleaks/semgrep/osv-scanner/syft installed and pinned (verify-tool).
 - Break-glass: confirm follow-up window (3 working days) and who may be on the list.
 - Which stack presets (if any) beyond core, and when?
 - Pin policy for third-party actions/tools (SHA pinning, update cadence).

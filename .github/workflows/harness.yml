@@ -6,7 +6,9 @@ jobs:
   harness:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Get OPA (pinned, checksum verified)
         run: echo "OPA=$(sh tools/get-opa.sh)" >> "$GITHUB_ENV"
       - run: sh tests/run-all.sh
+      - name: Gates (non-strict until scanners are installed in CI)
+        run: SDLC_STRICT=0 sh core/gates/run.sh   # strict once gitleaks/semgrep/osv/syft are installed in CI
