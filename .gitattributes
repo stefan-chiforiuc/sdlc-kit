@@ -1,0 +1,7 @@
+# Shell scripts, hooks and policy must keep LF endings (CRLF breaks sh on Windows).
+*.sh text eol=lf
+core/hooks/* text eol=lf
+adapters/**/*.sh text eol=lf
+*.rego text eol=lf
+*.yml text eol=lf
+VERSION text eol=lf

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run all gates from the project root. SDLC_STRICT=1 turns missing enhanced tools (exit 3) into failures.
-# Writes .sdlc/attestation (evidence, self-reported; not proof). Exit 1 if any gate fails.
+# Writes .sdlc/out/attestation (evidence, self-reported; not proof). Exit 1 if any gate fails.
 dir=$(cd "$(dirname "$0")" && pwd); strict=${SDLC_STRICT:-0}; fail=0; warn=0
 for g in secrets sast deps license sbom; do
   out=$(sh "$dir/$g.sh" 2>&1); rc=$?
@@ -12,6 +12,6 @@ for g in secrets sast deps license sbom; do
   printf '%-5s %-8s %s\n' "$s" "$g" "$(echo "$out" | head -1)"
 done
 res=PASS; [ $fail -eq 1 ] && res=FAIL
-mkdir -p .sdlc
-echo "sdlc-gates: $res $(git rev-parse --short HEAD 2>/dev/null) strict=$strict warnings=$warn $(date -u +%Y-%m-%dT%H:%MZ)" | tee .sdlc/attestation
+mkdir -p .sdlc/out
+echo "sdlc-gates: $res $(git rev-parse --short HEAD 2>/dev/null) strict=$strict warnings=$warn $(date -u +%Y-%m-%dT%H:%MZ)" | tee .sdlc/out/attestation
 exit $fail
