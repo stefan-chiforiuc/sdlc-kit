@@ -100,7 +100,7 @@ cd "$tmp/t1"
 o=$(out init --profile nope 2>&1); [ $? -ne 0 ] && ok "bad profile rejected" || bad "bad profile rejected"
 o=$(out init --owners "@a/b${nl}x" 2>&1); [ $? -ne 0 ] && ok "owners newline rejected" || bad "owners newline rejected"
 o=$(out init --owners 'a;rm' 2>&1); [ $? -ne 0 ] && ok "owners shell chars rejected" || bad "owners shell chars rejected"
-o=$(out init --agent cursor 2>&1); [ $? -ne 0 ] && ok "unsupported agent rejected" || bad "unsupported agent rejected"
+o=$(out init --agent windsurf 2>&1); [ $? -ne 0 ] && ok "unsupported agent rejected" || bad "unsupported agent rejected"
 o=$(out init --license MIT 2>&1); [ $? -ne 0 ] && ok "bad --license rejected" || bad "bad --license rejected"
 o=$(out init --bogus 2>&1); [ $? -ne 0 ] && ok "unknown option rejected" || bad "unknown option rejected"
 mkdir "$tmp/notgit"; o=$(out init --target "$tmp/notgit" 2>&1); [ $? -ne 0 ] && has "$o" "not a git repository" && ok "non-git target rejected" || bad "non-git target rejected"
@@ -148,4 +148,40 @@ cp .sdlc/hooks/pre-push "$tmp/pp"; rm .sdlc/hooks/pre-push; ln -s "$tmp/pp" .sdl
 o=$(out check); [ $? -ne 0 ] && has "$o" "is a symlink" && ok "symlinked managed file detected" || bad "symlinked managed file detected"
 newtarget t21 https://github.com/acme/app.git; ln -s "$tmp/pp" CLAUDE.md
 o=$(out init --owners @a/b --agent claude 2>&1); [ $? -ne 0 ] && [ ! -e .sdlc ] && ok "symlinked project file refused before any write (no partial install)" || bad "no partial install"
+# 19 agent adapters
+newtarget t22 https://github.com/acme/app.git; o=$(out init --owners @a/b --agent claude,copilot,cursor,codex)
+for f in CLAUDE.md .claude/settings.json .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool/SKILL.md .claude/agents/gate-reviewer.md .github/copilot-instructions.md .cursor/rules/sdlc.mdc .sdlc/agents/claude-code/guard.sh .sdlc/agents/claude-code/settings.json; do [ -f "$f" ] || bad "agent file missing: $f"; done; ok "agent files created"
+grep -q '^agent=claude,copilot,cursor,codex' .sdlc/config && ok "agents recorded in config" || bad "agents recorded in config"
+[ -x .sdlc/agents/claude-code/guard.sh ] && grep -q 'agents/claude-code/guard.sh' .claude/settings.json && ok "guard installed and wired" || bad "guard installed and wired"
+git add -A; o=$(out check); [ $? -eq 0 ] && has "$o" "claude: guard hook wired" && has "$o" "copilot: instructions point" && has "$o" "cursor: rule points" && ok "check verifies each configured agent" || bad "check verifies each configured agent"
+o=$(out init --owners @a/b); grep -q '^agent=claude,copilot,cursor,codex' .sdlc/config && ok "re-init keeps configured agents" || bad "re-init keeps configured agents"
+r=$(printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | sh .sdlc/agents/claude-code/guard.sh 2>/dev/null; echo $?); [ "$r" = 2 ] && ok "installed guard blocks push to main" || bad "installed guard blocks push to main"
+echo '# x' >> .sdlc/agents/claude-code/guard.sh; o=$(out check); [ $? -ne 0 ] && has "$o" "modified .sdlc/agents/claude-code/guard.sh" && ok "tampered guard detected" || bad "tampered guard detected"
+sh "$I" init --force --owners @a/b >/dev/null 2>&1
+printf '{"disableAllHooks": true}\n' > .claude/settings.local.json; o=$(out check); [ $? -ne 0 ] && has "$o" "hooks disabled in settings.local.json" && ok "disableAllHooks detected" || bad "disableAllHooks detected"
+rm .claude/settings.local.json
+printf 'no pointer here\n' > .github/copilot-instructions.md; o=$(out check); [ $? -ne 0 ] && has "$o" "copilot: .github/copilot-instructions.md missing or does not mention" && ok "copilot file without AGENTS.md pointer fails" || bad "copilot pointer check"
+newtarget t23 https://github.com/acme/app.git; mkdir -p .claude; printf '{"permissions":{}}\n' > .claude/settings.json; git add -A; git commit -qm "chore: own settings"
+o=$(out init --owners @a/b --agent claude); [ "$(cat .claude/settings.json)" = '{"permissions":{}}' ] && has "$o" "wire the Claude guard" && ok "existing .claude/settings.json kept, wiring TODO shown" || bad "existing settings kept"
+git add -A; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "check fails until guard is wired" || bad "check fails until guard is wired"
+cp .sdlc/agents/claude-code/settings.json .claude/settings.json; git add -A; o=$(out check); [ $? -eq 0 ] && ok "check passes once guard is wired" || bad "check passes once guard is wired"
+o=$(out init --agent claude,foo 2>&1); [ $? -ne 0 ] && ok "mixed valid/invalid agent list rejected" || bad "mixed agent list rejected"
+newtarget t24 https://github.com/acme/app.git; o=$(out init --owners @a/b); [ ! -d .claude ] && [ ! -d .cursor ] && grep -q '^agent=none' .sdlc/config && ok "no --agent: no agent files" || bad "no --agent: no agent files"
+
+# 20 wiring check cannot be fooled by a string, a comment, a single matcher, or onFailure override
+newtarget t25 https://github.com/acme/app.git; out init --owners @a/b --agent claude >/dev/null; git add -A
+cp .claude/settings.json "$tmp/settings.good"
+printf '{"_comment":"agents/claude-code/guard.sh Edit|Write onFailure block","hooks":{}}\n' > .claude/settings.json; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "guard path only in a comment fails" || bad "guard path only in a comment fails"
+sed 's/"onFailure": "block"/"onFailure": "continue"/' "$tmp/settings.good" > .claude/settings.json; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "onFailure=continue fails" || bad "onFailure=continue fails"
+python3 -c '
+import json,sys
+d=json.load(open(sys.argv[1])); d["hooks"]["PreToolUse"]=[d["hooks"]["PreToolUse"][0]]
+print(json.dumps(d,indent=2))' "$tmp/settings.good" > .claude/settings.json
+o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "single matcher (no Edit|Write) fails" || bad "single matcher fails"
+cp "$tmp/settings.good" .claude/settings.json; o=$(out check); [ $? -eq 0 ] && ok "template wiring passes" || bad "template wiring passes"
+printf '{"disableAllHooks": "true"}\n' > .claude/settings.local.json; o=$(out check); [ $? -ne 0 ] && has "$o" "hooks disabled" && ok "disableAllHooks string form detected" || bad "disableAllHooks string form"
+rm .claude/settings.local.json
+# changing agent= in config must not switch the claude check off
+sed -i 's/^agent=.*/agent=none/' .sdlc/config
+printf '{}\n' > .claude/settings.json; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && has "$o" "although .sdlc/config agent= omits it" && ok "agent=none in config does not skip the claude check" || bad "agent=none must not skip claude check"
 exit $fail

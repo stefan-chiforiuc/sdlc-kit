@@ -1,7 +1,7 @@
 # SDLC kit installer for Windows PowerShell 5.1+ (also works in PowerShell 7). Needs only git (Git for Windows also provides sh).
 # STATUS: UNVERIFIED - written to mirror installer/sdlc.sh but not yet executed on Windows. Run tests/installer.ps1 first.
 # Usage: powershell -File installer\sdlc.ps1 init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
-#          [--agent claude] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
+#          [--agent claude,copilot,cursor,codex] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc\ are updated only if you have not modified them.
 $ErrorActionPreference = 'Stop'
 $kit = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -106,7 +106,7 @@ function Put($kind, $src, $rel) {
     }
     'root' {
       if (-not (Test-Path -LiteralPath $dst)) { Say "COPY   $rel"; Write-Kit $src $rel; $script:created++ }
-      else { Say "SKIP   $rel (exists; template in .sdlc/templates/)"; $script:skipped++ }
+      else { Say "SKIP   $rel (exists; not overwritten)"; $script:skipped++ }
     }
   }
 }
@@ -131,7 +131,12 @@ if ($cmd -eq 'init') {
   if (-not $license -and (Test-Path -LiteralPath (TPath '.sdlc/config'))) {
     foreach ($l in (Get-Content -LiteralPath (TPath '.sdlc/config'))) { if ($l -match '^license=(.*)$') { $license = $Matches[1]; break } }
   }
-  if ($agent -and -not (Valid $agent '^claude$')) { Die 'unsupported --agent (supported: claude)' }
+  if (-not $agent -and (Test-Path -LiteralPath (TPath '.sdlc/config'))) {
+    foreach ($l in (Get-Content -LiteralPath (TPath '.sdlc/config'))) { if ($l -match '^agent=(.*)$') { $agent = $Matches[1]; break } }
+  }
+  if ($agent -eq 'none') { $agent = '' }
+  if ($agent -and -not (Valid $agent '^(claude|copilot|cursor|codex)(,(claude|copilot|cursor|codex))*$')) { Die 'unsupported --agent (supported, comma separated: claude,copilot,cursor,codex)' }
+  $agentList = @(); if ($agent) { $agentList = @($agent.Split(',')) }
   $stacks = @()
   foreach ($m in 'package.json:node', 'pyproject.toml:python', 'requirements.txt:python', 'go.mod:go', 'pom.xml:java', 'build.gradle:java', 'Cargo.toml:rust') {
     $f, $s = $m.Split(':'); if ((Test-Path -LiteralPath (TPath $f)) -and ($stacks -notcontains $s)) { $stacks += $s }
@@ -141,7 +146,7 @@ if ($cmd -eq 'init') {
   $agentTxt = if ($agent) { $agent } else { 'none' }
   Write-Output "sdlc init: target=$target platform=$platform profile=$profileName stack=$stack agent=$agentTxt"
 
-  foreach ($g in '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
+  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/agents', '.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
   # managed kit files (.sdlc/)
   foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $kit 'core/gates') -Filter *.sh | Sort-Object Name)) { Put 'managed' $f.FullName ".sdlc/gates/$($f.Name)" }
   foreach ($f in 'commit-msg', 'pre-commit', 'pre-push') { Put 'managed' (Join-Path $kit "core/hooks/$f") ".sdlc/hooks/$f" }
@@ -174,7 +179,23 @@ if ($cmd -eq 'init') {
     $co = (Get-Content -LiteralPath (Join-Path $kit 'core/templates/CODEOWNERS') | Where-Object { $_ -notmatch '^# Replace' } | ForEach-Object { $_.Replace('@REPLACE-ME/maintainers', $owners) }) -join "`n"
     $ct = TempFile ($co + "`n"); Put 'root' $ct 'CODEOWNERS'; Remove-Item -LiteralPath $ct -Force
   } else { Say 'SKIP   CODEOWNERS (pass --owners @org/team)'; $script:todo += 'create CODEOWNERS with human owners (never agent accounts); re-run with --owners' }
-  if ($agent -eq 'claude') { $ct = TempFile "@AGENTS.md`n"; Put 'root' $ct 'CLAUDE.md'; Remove-Item -LiteralPath $ct -Force }
+  # agent adapters (adapters/agent/*): kit files hash-tracked in .sdlc/agents/, project files created only if absent
+  if ($agentList -contains 'claude') {
+    $ak = Join-Path $kit 'adapters/agent/claude-code'
+    Put 'managed' (Join-Path $ak 'guard.sh') '.sdlc/agents/claude-code/guard.sh'
+    Put 'managed' (Join-Path $ak 'settings.json') '.sdlc/agents/claude-code/settings.json'
+    Put 'managed' (Join-Path $ak 'manifest.yml') '.sdlc/agents/claude-code/manifest.yml'
+    Put 'root' (Join-Path $ak 'CLAUDE.md') 'CLAUDE.md'
+    if ((Test-Path -LiteralPath (TPath '.claude/settings.json')) -and ((Get-Content -LiteralPath (TPath '.claude/settings.json') -Raw) -notmatch 'agents/claude-code/guard\.sh')) {
+      $script:todo += 'wire the Claude guard: merge hooks + deny rules from .sdlc/agents/claude-code/settings.json into .claude/settings.json (check fails until you do)' }
+    Put 'root' (Join-Path $ak 'settings.json') '.claude/settings.json'
+    Put 'root' (Join-Path $ak 'skills/pr-ready/SKILL.md') '.claude/skills/pr-ready/SKILL.md'
+    Put 'root' (Join-Path $ak 'skills/verify-tool/SKILL.md') '.claude/skills/verify-tool/SKILL.md'
+    Put 'root' (Join-Path $ak 'agents/gate-reviewer.md') '.claude/agents/gate-reviewer.md'
+  }
+  if ($agentList -contains 'copilot') { Put 'root' (Join-Path $kit 'adapters/agent/copilot/copilot-instructions.md') '.github/copilot-instructions.md' }
+  if ($agentList -contains 'cursor') { Put 'root' (Join-Path $kit 'adapters/agent/cursor/sdlc.mdc') '.cursor/rules/sdlc.mdc' }
+  if ($agentList.Count -gt 0) { $script:todo += 'agent controls here are convenience; for org-wide enforcement of Claude Code hooks use managed settings (see docs/11-agent-adapters.md)' }
 
   # hooks
   if ($nohooks) { Say 'SKIP   hooks (--no-hooks)'; $script:todo += 'enable hooks: git config core.hooksPath .sdlc/hooks' }
@@ -227,6 +248,46 @@ foreach ($l in (Get-Content -LiteralPath $manifestPath)) {
 if (-not $mod) { Ok 'managed files intact' }
 if ((GitCfg 'core.hooksPath') -eq '.sdlc/hooks') { Ok 'hooks enabled' } else { Bad 'core.hooksPath is not .sdlc/hooks' }
 if (Test-Path -LiteralPath (TPath 'AGENTS.md')) { Ok 'AGENTS.md present' } else { Bad 'AGENTS.md missing' }
+$agCfg = ''
+if (Test-Path -LiteralPath (TPath '.sdlc/config')) { foreach ($l in (Get-Content -LiteralPath (TPath '.sdlc/config'))) { if ($l -match '^agent=(.*)$') { $agCfg = $Matches[1]; break } } }
+$agCfgList = @(); if ($agCfg -and $agCfg -ne 'none') { $agCfgList = @($agCfg.Split(',')) }
+# config is user-editable: an installed claude guard (hash-tracked in MANIFEST) counts as configured even if agent= was changed
+if (($mtext -match '(?m)  \.sdlc/agents/claude-code/guard\.sh\s*$') -and ($agCfgList -notcontains 'claude')) {
+  $agCfgList = @($agCfgList + 'claude'); Write-Output 'info claude guard is installed; checking it although .sdlc/config agent= omits it'
+}
+if ($agCfgList -contains 'claude') {
+  $cs = TPath '.claude/settings.json'
+  # structural check with the real JSON parser: guard command + onFailure=block must appear under both a Bash and an Edit|Write matcher
+  $wired = $false
+  if (Test-Path -LiteralPath $cs) {
+    try {
+      $j = Get-Content -LiteralPath $cs -Raw | ConvertFrom-Json
+      $okBash = $false; $okEdit = $false
+      foreach ($e in @($j.hooks.PreToolUse)) {
+        foreach ($h in @($e.hooks)) {
+          if (([string]$h.command -match 'agents/claude-code/guard\.sh') -and ($h.onFailure -eq 'block')) {
+            if ($e.matcher -eq 'Bash') { $okBash = $true }
+            if ([string]$e.matcher -like 'Edit|Write|NotebookEdit*') { $okEdit = $true }
+          }
+        }
+      }
+      $wired = ($okBash -and $okEdit)
+    } catch { $wired = $false }
+  }
+  if ($wired) { Ok 'claude: guard hook wired (Bash + Edit|Write, onFailure=block)' }
+  else { Bad 'claude: .claude/settings.json does not wire .sdlc/agents/claude-code/guard.sh for Bash and Edit|Write (merge from .sdlc/agents/claude-code/settings.json)' }
+  if ((Test-Path -LiteralPath (TPath 'CLAUDE.md')) -and ((Get-Content -LiteralPath (TPath 'CLAUDE.md') -Raw) -match '@AGENTS\.md')) { Ok 'claude: CLAUDE.md imports AGENTS.md' } else { Bad 'claude: CLAUDE.md must import @AGENTS.md' }
+  foreach ($sf in (Get-ChildItem -LiteralPath (TPath '.claude') -Filter 'settings*.json' -File -ErrorAction SilentlyContinue)) {
+    if ((Get-Content -LiteralPath $sf.FullName -Raw) -match '(?i)"disableAllHooks"\s*:\s*"?true') { Bad "claude: hooks disabled in $($sf.Name)" }
+  }
+}
+if ($agCfgList -contains 'copilot') {
+  if ((Test-Path -LiteralPath (TPath '.github/copilot-instructions.md')) -and ((Get-Content -LiteralPath (TPath '.github/copilot-instructions.md') -Raw) -match 'AGENTS\.md')) { Ok 'copilot: instructions point to AGENTS.md' } else { Bad 'copilot: .github/copilot-instructions.md missing or does not mention AGENTS.md' }
+}
+if ($agCfgList -contains 'cursor') {
+  if ((Test-Path -LiteralPath (TPath '.cursor/rules/sdlc.mdc')) -and ((Get-Content -LiteralPath (TPath '.cursor/rules/sdlc.mdc') -Raw) -match 'AGENTS\.md')) { Ok 'cursor: rule points to AGENTS.md' } else { Bad 'cursor: .cursor/rules/sdlc.mdc missing or does not mention AGENTS.md' }
+}
+if ($agCfgList.Count -gt 0) { Write-Output "info agents: $agCfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)" }
 $coPath = $null
 foreach ($c in 'CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS') { if (Test-Path -LiteralPath (TPath $c)) { $coPath = TPath $c; break } }
 if ($coPath) {

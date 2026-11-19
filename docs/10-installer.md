@@ -11,7 +11,7 @@ Windows: `powershell -File installer\sdlc.ps1 init --dry-run` (UNVERIFIED, see b
 | `--dry-run` | Print `COPY/UPDATE/KEEP/SKIP` actions, write nothing |
 | `--profile team\|small\|solo` | Approval profile written to `.sdlc/policy/profiles.yml` (once) |
 | `--owners @org/team` | Create CODEOWNERS (humans only); omitted = TODO, not a placeholder file |
-| `--agent claude` | Add `CLAUDE.md` importing `AGENTS.md` |
+| `--agent claude,copilot,cursor,codex` | Install agent adapters (docs/11); remembered in `.sdlc/config` |
 | `--license none` | Opt out of the LICENSE gate (recorded) |
 | `--force` / `--no-hooks` / `--platform none` | Restore modified kit files / skip hooks / skip adapter |
 

@@ -1,7 +1,7 @@
 #!/bin/sh
 # SDLC kit installer (Linux, Git Bash). Needs only sh, git, and sha256sum (or shasum).
 # Usage: sh installer/sdlc.sh init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
-#          [--agent claude] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
+#          [--agent claude,copilot,cursor,codex] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc/ are updated only if you have not modified them.
 kit=$(cd "$(dirname "$0")/.." && pwd)
 die() { echo "sdlc: $*" >&2; exit 1; }
@@ -11,6 +11,7 @@ valid() { case "$1" in *"$nl"*) return 1 ;; esac; printf '%s' "$1" | grep -Eq "$
 # CODEOWNERS is last-match-wins: the last rule that matches .sdlc/ must have an owner
 covers() { awk '!/^[[:space:]]*#/ && NF { p=$1; if (p=="*"||p=="/.sdlc/"||p=="/.sdlc"||p==".sdlc/"||p==".sdlc"||p=="/.sdlc/**"||p==".sdlc/**") { seen=1; last=($2 ~ /^@/) ? 1 : 0 } } END { exit !(seen && last) }' "$1"; }
 has_owner() { awk -v a="$2" '!/^[[:space:]]*#/ { for (i=2;i<=NF;i++) if (tolower($i)==tolower(a)) f=1 } END { exit !f }' "$1"; }
+has_agent() { case ",$agent," in *",$1,"*) return 0 ;; esac; return 1; }
 need() { [ $# -ge 2 ] || die "missing value for $1"; }
 
 cmd=$1; [ -n "$cmd" ] && shift
@@ -69,7 +70,7 @@ put() {
       else say "KEEP   $rel (your config)"; kept=$((kept+1)); fi ;;
     root)
       if [ ! -e "$dst" ]; then say "COPY   $rel"; write "$src" "$rel" "$x"; created=$((created+1))
-      else say "SKIP   $rel (exists; template in .sdlc/templates/)"; skipped=$((skipped+1)); fi ;;
+      else say "SKIP   $rel (exists; not overwritten)"; skipped=$((skipped+1)); fi ;;
   esac
 }
 
@@ -85,7 +86,9 @@ if [ "$cmd" = init ]; then
   [ -z "$owners" ] || valid "$owners" '^@[A-Za-z0-9._/-]+$' || die "--owners must look like @org/team or @user"
   [ -z "$license" ] || valid "$license" '^none$' || die "--license only accepts 'none' (opt out of the LICENSE gate)"
   [ -n "$license" ] || license=$(sed -n 's/^license=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
-  [ -z "$agent" ] || valid "$agent" '^claude$' || die "unsupported --agent (supported: claude)"
+  [ -n "$agent" ] || agent=$(sed -n 's/^agent=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
+  [ "$agent" = none ] && agent=""
+  [ -z "$agent" ] || valid "$agent" '^(claude|copilot|cursor|codex)(,(claude|copilot|cursor|codex))*$' || die "unsupported --agent (supported, comma separated: claude,copilot,cursor,codex)"
   stack=""
   for m in package.json:node pyproject.toml:python requirements.txt:python go.mod:go pom.xml:java build.gradle:java Cargo.toml:rust; do
     [ -e "$target/${m%%:*}" ] && case ",$stack," in *",${m##*:},"*) ;; *) stack="$stack${stack:+,}${m##*:}" ;; esac
@@ -93,7 +96,7 @@ if [ "$cmd" = init ]; then
   ls "$target"/*.csproj "$target"/*.sln >/dev/null 2>&1 && stack="$stack${stack:+,}dotnet"
   echo "sdlc init: target=$target platform=$platform profile=$profile stack=${stack:-unknown} agent=${agent:-none}"
 
-  for g in .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
+  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
   # --- managed kit files (.sdlc/)
   for f in "$kit"/core/gates/*.sh; do put managed "$f" ".sdlc/gates/$(basename "$f")" x; done
   for f in commit-msg pre-commit pre-push; do put managed "$kit/core/hooks/$f" ".sdlc/hooks/$f" x; done
@@ -123,7 +126,23 @@ if [ "$cmd" = init ]; then
   elif [ -n "$owners" ]; then
     ct=$(mktemp) && sed "s#@REPLACE-ME/maintainers#$owners#" "$kit/core/templates/CODEOWNERS" | grep -v '^# Replace' > "$ct"; put root "$ct" "CODEOWNERS"; rm -f "$ct"
   else say "SKIP   CODEOWNERS (pass --owners @org/team)"; add_todo "create CODEOWNERS with human owners (never agent accounts); re-run with --owners"; fi
-  if [ "$agent" = claude ]; then ct=$(mktemp) && printf '@AGENTS.md\n' > "$ct"; put root "$ct" "CLAUDE.md"; rm -f "$ct"; fi
+  # --- agent adapters (adapters/agent/*): kit files are hash-tracked in .sdlc/agents/, project files created only if absent
+  if has_agent claude; then
+    ak="$kit/adapters/agent/claude-code"
+    put managed "$ak/guard.sh" ".sdlc/agents/claude-code/guard.sh" x
+    put managed "$ak/settings.json" ".sdlc/agents/claude-code/settings.json"
+    put managed "$ak/manifest.yml" ".sdlc/agents/claude-code/manifest.yml"
+    put root "$ak/CLAUDE.md" "CLAUDE.md"
+    if [ -e "$target/.claude/settings.json" ] && ! grep -q 'agents/claude-code/guard.sh' "$target/.claude/settings.json"; then
+      add_todo "wire the Claude guard: merge hooks + deny rules from .sdlc/agents/claude-code/settings.json into .claude/settings.json (check fails until you do)"; fi
+    put root "$ak/settings.json" ".claude/settings.json"
+    put root "$ak/skills/pr-ready/SKILL.md" ".claude/skills/pr-ready/SKILL.md"
+    put root "$ak/skills/verify-tool/SKILL.md" ".claude/skills/verify-tool/SKILL.md"
+    put root "$ak/agents/gate-reviewer.md" ".claude/agents/gate-reviewer.md"
+  fi
+  has_agent copilot && put root "$kit/adapters/agent/copilot/copilot-instructions.md" ".github/copilot-instructions.md"
+  has_agent cursor && put root "$kit/adapters/agent/cursor/sdlc.mdc" ".cursor/rules/sdlc.mdc"
+  [ -n "$agent" ] && add_todo "agent controls here are convenience; for org-wide enforcement of Claude Code hooks use managed settings (see docs/11-agent-adapters.md)"
 
   # --- hooks
   if [ $nohooks -eq 1 ]; then say "SKIP   hooks (--no-hooks)"; add_todo "enable hooks: git config core.hooksPath .sdlc/hooks"
@@ -164,6 +183,21 @@ if [ "$cmd" = check ]; then
   [ $mod -eq 0 ] && ok "managed files intact"
   [ "$(git -C "$target" config core.hooksPath)" = ".sdlc/hooks" ] && ok "hooks enabled" || bad "core.hooksPath is not .sdlc/hooks"
   [ -f "$target/AGENTS.md" ] && ok "AGENTS.md present" || bad "AGENTS.md missing"
+  ag_cfg=$(sed -n 's/^agent=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
+  # config is user-editable: an installed claude guard (hash-tracked in MANIFEST) counts as configured even if agent= was changed
+  grep -q '  \.sdlc/agents/claude-code/guard\.sh$' "$manifest" && case ",$ag_cfg," in *",claude,"*) ;; *) ag_cfg="${ag_cfg:+$ag_cfg,}claude"; echo "info claude guard is installed; checking it although .sdlc/config agent= omits it" ;; esac
+  case ",$ag_cfg," in *",claude,"*)
+    cs="$target/.claude/settings.json"
+    # structural heuristic (no JSON parser available): the guard must appear once per matcher, both matchers present, onFailure=block on each, no onFailure override
+    if [ -f "$cs" ] && [ "$(grep -c 'agents/claude-code/guard\.sh' "$cs")" -ge 2 ] && [ "$(grep -Ec '"onFailure"[[:space:]]*:[[:space:]]*"block"' "$cs")" -ge 2 ] && ! grep -Eq '"onFailure"[[:space:]]*:[[:space:]]*"(continue|ignore|warn)"' "$cs" \
+       && grep -Eq '"matcher"[[:space:]]*:[[:space:]]*"Bash"' "$cs" && grep -Eq '"matcher"[[:space:]]*:[[:space:]]*"Edit\|Write\|NotebookEdit' "$cs"; then ok "claude: guard hook wired (Bash + Edit|Write, onFailure=block)"
+    else bad "claude: .claude/settings.json does not wire .sdlc/agents/claude-code/guard.sh for Bash and Edit|Write (merge from .sdlc/agents/claude-code/settings.json)"; fi
+    grep -qs '@AGENTS.md' "$target/CLAUDE.md" && ok "claude: CLAUDE.md imports AGENTS.md" || bad "claude: CLAUDE.md must import @AGENTS.md"
+    for sf in "$target"/.claude/settings*.json; do [ -f "$sf" ] && grep -Eqi '"disableAllHooks"[[:space:]]*:[[:space:]]*"?true' "$sf" && bad "claude: hooks disabled in $(basename "$sf")"; done ;;
+  esac
+  case ",$ag_cfg," in *",copilot,"*) grep -qs 'AGENTS.md' "$target/.github/copilot-instructions.md" && ok "copilot: instructions point to AGENTS.md" || bad "copilot: .github/copilot-instructions.md missing or does not mention AGENTS.md" ;; esac
+  case ",$ag_cfg," in *",cursor,"*) grep -qs 'AGENTS.md' "$target/.cursor/rules/sdlc.mdc" && ok "cursor: rule points to AGENTS.md" || bad "cursor: .cursor/rules/sdlc.mdc missing or does not mention AGENTS.md" ;; esac
+  [ -n "$ag_cfg" ] && [ "$ag_cfg" != none ] && echo "info agents: $ag_cfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)"
   co=""; for c in CODEOWNERS .github/CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { co="$target/$c"; break; }; done
   if [ -n "$co" ]; then
     ok "CODEOWNERS present"

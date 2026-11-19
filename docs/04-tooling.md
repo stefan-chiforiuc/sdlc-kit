@@ -25,6 +25,8 @@ Candidates, not final. Versions and current status must be verified before adopt
 | Subagents in `.claude/agents/*.md`, `tools` comma-separated | Yes | [sub-agents](https://code.claude.com/docs/en/sub-agents) |
 | PreToolUse hook: stdin JSON `tool_input.command`, exit 2 blocks | Yes. A crashing hook does NOT block unless `onFailure: "block"` (needs recent Claude Code) | [hooks](https://code.claude.com/docs/en/hooks) |
 | Deny rules beat allow; `Bash(x:*)` valid at end | Yes. Deny rules are not a security boundary (other invocation forms bypass) | [permissions](https://code.claude.com/docs/en/permissions) |
+| Hook JSON `permissionDecision` allows `allow`/`deny`/`ask`/`defer`; `disableAllHooks` exists and only managed settings can force hooks on | Yes | [hooks](https://code.claude.com/docs/en/hooks) |
+| Copilot reads `.github/copilot-instructions.md` and AGENTS.md | Yes | [GitHub docs](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions) |
 
 Consequence: client-side guards are convenience; server-side rules (Phase 3) are the gate.
 
