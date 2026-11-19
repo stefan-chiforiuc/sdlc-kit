@@ -17,8 +17,16 @@ for m in adapters/platform/*/manifest.yml; do
   for gid in $gl; do grep -Eq "^  - $gid( |$)" "$m" || { bad "$m missing gate $gid"; con=1; }; done
 done
 [ $con -eq 0 ] && ok "adapter contract"
+sh tests/installer.sh >/dev/null && ok "installer tests (sh)" || bad "installer tests (sh)"
+# installer surface: sdlc.ps1 must mention the same flags and output tokens as sdlc.sh (ps1 itself is UNVERIFIED until run on Windows)
+par=0
+for t in --target --profile --platform --agent --owners --license --dry-run --force --no-hooks init check 'COPY   ' 'UPDATE ' 'KEEP   ' 'SKIP   ' 'summary: created=' 'sdlc check: OK' 'modified ' 'core.hooksPath'; do
+  grep -qF -- "$t" installer/sdlc.sh && grep -qF -- "$t" installer/sdlc.ps1 || { bad "installer parity: '$t'"; par=1; }
+done
+[ -f tests/installer.ps1 ] || { bad "tests/installer.ps1 missing"; par=1; }
+[ $par -eq 0 ] && ok "installer surface check (sh/ps1 share flags and tokens; substring match only)"
 # 2 shell syntax
-syn=0; for f in core/hooks/* core/gates/*.sh adapters/platform/*/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
+syn=0; for f in core/hooks/* core/gates/*.sh adapters/platform/*/*.sh installer/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
 # 3 policy tests (must run; a missing OPA is a failure, not a skip)
 opa=${OPA:-$(command -v opa)}
 if [ -z "$opa" ]; then bad "opa not found (set OPA=...)"

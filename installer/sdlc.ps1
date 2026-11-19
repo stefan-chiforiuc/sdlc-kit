@@ -1,0 +1,279 @@
+# SDLC kit installer for Windows PowerShell 5.1+ (also works in PowerShell 7). Needs only git (Git for Windows also provides sh).
+# STATUS: UNVERIFIED - written to mirror installer/sdlc.sh but not yet executed on Windows. Run tests/installer.ps1 first.
+# Usage: powershell -File installer\sdlc.ps1 init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
+#          [--agent claude] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
+# init is non-destructive: your files are never overwritten; kit files in .sdlc\ are updated only if you have not modified them.
+$ErrorActionPreference = 'Stop'
+$kit = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+function Die($m) { [Console]::Error.WriteLine("sdlc: $m"); exit 1 }
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+# Native commands (git, sh) may write to stderr; under 'Stop' Windows PowerShell 5.1 would throw. Run them via this helper; exit code in $script:rc.
+function Run {
+  $p = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $r = & $args[0] @($args | Select-Object -Skip 1) 2>$null; $script:rc = $LASTEXITCODE; return $r } finally { $ErrorActionPreference = $p }
+}
+
+$cmd = ''; if ($args.Count -gt 0) { $cmd = [string]$args[0] }
+$target = '.'; $profileName = ''; $platform = ''; $agent = ''; $owners = ''; $license = ''
+$dry = $false; $force = $false; $nohooks = $false
+$i = 1
+while ($i -lt $args.Count) {
+  $a = [string]$args[$i]
+  if (@('--target', '--profile', '--platform', '--agent', '--owners', '--license') -contains $a -and ($i + 1) -ge $args.Count) { Die "missing value for $a" }
+  switch ($a) {
+    '--target'   { $target = [string]$args[$i + 1]; $i += 2 }
+    '--profile'  { $profileName = [string]$args[$i + 1]; $i += 2 }
+    '--platform' { $platform = [string]$args[$i + 1]; $i += 2 }
+    '--agent'    { $agent = [string]$args[$i + 1]; $i += 2 }
+    '--owners'   { $owners = [string]$args[$i + 1]; $i += 2 }
+    '--license'  { $license = [string]$args[$i + 1]; $i += 2 }
+    '--dry-run'  { $dry = $true; $i += 1 }
+    '--force'    { $force = $true; $i += 1 }
+    '--no-hooks' { $nohooks = $true; $i += 1 }
+    default      { Die "unknown option $a" }
+  }
+}
+if ($cmd -ne 'init' -and $cmd -ne 'check') { Die 'usage: sdlc.ps1 init|check [options]' }
+if (-not (Test-Path -LiteralPath $target -PathType Container)) { Die "target not found: $target" }
+$target = (Resolve-Path -LiteralPath $target).Path
+if ($target.TrimEnd('\', '/') -eq $kit.TrimEnd('\', '/')) { Die 'target is the kit itself; run it against your project' }
+$null = Run git -C $target rev-parse --git-dir
+if ($script:rc -ne 0) { Die 'target is not a git repository' }
+
+# CODEOWNERS is last-match-wins: the last rule that matches .sdlc/ must have an owner
+function Covers($path) {
+  $seen = $false; $last = $false
+  foreach ($l in (Get-Content -LiteralPath $path)) {
+    $t = $l.Trim(); if (-not $t -or $t.StartsWith('#')) { continue }
+    $f = $t -split '\s+'
+    if (@('*', '/.sdlc/', '/.sdlc', '.sdlc/', '.sdlc', '/.sdlc/**', '.sdlc/**') -contains $f[0]) { $seen = $true; $last = ($f.Count -gt 1 -and $f[1].StartsWith('@')) }
+  }
+  return ($seen -and $last)
+}
+function HasOwner($path, $who) {
+  foreach ($l in (Get-Content -LiteralPath $path)) {
+    $t = $l.Trim(); if (-not $t -or $t.StartsWith('#')) { continue }
+    $f = $t -split '\s+'
+    for ($k = 1; $k -lt $f.Count; $k++) { if ($f[$k] -ieq $who) { return $true } }
+  }
+  return $false
+}
+function Valid($v, $re) { if ($v -match "[\r\n]") { return $false }; return ($v -cmatch $re) }
+function Hash($p) { return (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLower() }
+function GitCfg($k) { $v = Run git -C $target config $k; if ($script:rc -ne 0) { return '' }; return [string]$v }
+function Rel($p) { return $p.Replace('\', '/') }
+function TPath($rel) { return Join-Path $target ($rel.Replace('/', [IO.Path]::DirectorySeparatorChar)) }
+
+# refuse to write through symlinks/junctions: no existing path component under the target may be a reparse point
+function NoLink($rel) {
+  $p = $target
+  foreach ($c in $rel.Split('/')) {
+    $p = Join-Path $p $c
+    $at = $null
+    try { $at = [IO.File]::GetAttributes($p) } catch { $at = $null }   # works for dangling links; throws if path does not exist
+    if ($null -ne $at -and ($at -band [IO.FileAttributes]::ReparsePoint)) { Die "refusing: $p is a symlink or junction" }
+  }
+}
+$manifestPath = TPath '.sdlc/MANIFEST'
+$old = @{}
+if (Test-Path -LiteralPath $manifestPath) {
+  foreach ($l in (Get-Content -LiteralPath $manifestPath)) { if ($l -match '^([0-9a-f]{64})  (.+)$') { $old[$Matches[2]] = $Matches[1] } }
+}
+$new = @{}
+$script:created = 0; $script:updated = 0; $script:kept = 0; $script:skipped = 0; $script:todo = @()
+function Say($m) { if ($dry) { Write-Output "[dry-run] $m" } else { Write-Output $m } }
+function Write-Kit($src, $rel) {
+  if ($dry) { return }
+  $dst = TPath $rel
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+  Copy-Item -LiteralPath $src -Destination $dst -Force
+}
+function Put($kind, $src, $rel) {
+  NoLink $rel; $dst = TPath $rel; $h = Hash $src
+  switch ($kind) {
+    'managed' {
+      if (-not (Test-Path -LiteralPath $dst)) { Say "COPY   $rel"; Write-Kit $src $rel; $script:created++; $new[$rel] = $h }
+      else {
+        $cur = Hash $dst; $o = $old[$rel]
+        if ($cur -eq $h) { $new[$rel] = $h }
+        elseif ($cur -eq $o -or $force) { Say "UPDATE $rel"; Write-Kit $src $rel; $script:updated++; $new[$rel] = $h }
+        else { Say "KEEP   $rel (modified locally; --force to restore)"; $script:kept++; if ($o) { $new[$rel] = $o } else { $new[$rel] = $h } }
+      }
+    }
+    'config' {
+      if (-not (Test-Path -LiteralPath $dst) -or $force) { Say "COPY   $rel"; Write-Kit $src $rel; $script:created++ }
+      else { Say "KEEP   $rel (your config)"; $script:kept++ }
+    }
+    'root' {
+      if (-not (Test-Path -LiteralPath $dst)) { Say "COPY   $rel"; Write-Kit $src $rel; $script:created++ }
+      else { Say "SKIP   $rel (exists; template in .sdlc/templates/)"; $script:skipped++ }
+    }
+  }
+}
+function TempFile($text) { $t = [IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($t, $text, $utf8); return $t }
+
+if ($cmd -eq 'init') {
+  if (-not $platform) {
+    $remote = Run git -C $target remote get-url origin
+    if ($script:rc -eq 0 -and ([string]$remote) -match 'github\.com') { $platform = 'github' } else { $platform = 'none' }
+  }
+  if ($platform -ne 'github' -and $platform -ne 'none') { Die "unsupported platform: $platform" }
+  if ($platform -ne 'none' -and -not (Test-Path -LiteralPath (Join-Path $kit "adapters/platform/$platform"))) { Die "no adapter for $platform" }
+  if (-not $profileName) {
+    $d = $false
+    foreach ($l in (Get-Content -LiteralPath (Join-Path $kit 'core/policy/profiles.yml'))) {
+      if ($l -match '^defaults:') { $d = $true } elseif ($d -and $l -match 'profile:\s*(\S+)') { $profileName = $Matches[1]; break }
+    }
+  }
+  if (-not (Valid $profileName '^(team|small|solo)$')) { Die 'profile must be team, small or solo' }
+  if ($owners -and -not (Valid $owners '^@[A-Za-z0-9._/-]+$')) { Die '--owners must look like @org/team or @user' }
+  if ($license -and -not (Valid $license '^none$')) { Die "--license only accepts 'none' (opt out of the LICENSE gate)" }
+  if (-not $license -and (Test-Path -LiteralPath (TPath '.sdlc/config'))) {
+    foreach ($l in (Get-Content -LiteralPath (TPath '.sdlc/config'))) { if ($l -match '^license=(.*)$') { $license = $Matches[1]; break } }
+  }
+  if ($agent -and -not (Valid $agent '^claude$')) { Die 'unsupported --agent (supported: claude)' }
+  $stacks = @()
+  foreach ($m in 'package.json:node', 'pyproject.toml:python', 'requirements.txt:python', 'go.mod:go', 'pom.xml:java', 'build.gradle:java', 'Cargo.toml:rust') {
+    $f, $s = $m.Split(':'); if ((Test-Path -LiteralPath (TPath $f)) -and ($stacks -notcontains $s)) { $stacks += $s }
+  }
+  if ((Get-ChildItem -LiteralPath $target -Filter *.csproj -ErrorAction SilentlyContinue) -or (Get-ChildItem -LiteralPath $target -Filter *.sln -ErrorAction SilentlyContinue)) { $stacks += 'dotnet' }
+  $stack = if ($stacks.Count) { $stacks -join ',' } else { 'unknown' }
+  $agentTxt = if ($agent) { $agent } else { 'none' }
+  Write-Output "sdlc init: target=$target platform=$platform profile=$profileName stack=$stack agent=$agentTxt"
+
+  foreach ($g in '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
+  # managed kit files (.sdlc/)
+  foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $kit 'core/gates') -Filter *.sh | Sort-Object Name)) { Put 'managed' $f.FullName ".sdlc/gates/$($f.Name)" }
+  foreach ($f in 'commit-msg', 'pre-commit', 'pre-push') { Put 'managed' (Join-Path $kit "core/hooks/$f") ".sdlc/hooks/$f" }
+  foreach ($f in 'gates.yml', 'pr.rego', 'pr_test.rego') { Put 'managed' (Join-Path $kit "core/policy/$f") ".sdlc/policy/$f" }
+  if ($platform -ne 'none') {
+    foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $kit "adapters/platform/$platform") -File | Sort-Object Name)) { Put 'managed' $f.FullName ".sdlc/adapters/$platform/$($f.Name)" }
+  }
+  Put 'managed' (Join-Path $kit 'VERSION') '.sdlc/VERSION'
+  foreach ($f in 'AGENTS.md', 'CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { Put 'managed' (Join-Path $kit "core/templates/$f") ".sdlc/templates/$f" }
+  # user config: profiles.yml with chosen profile (copy only if absent)
+  $lines = Get-Content -LiteralPath (Join-Path $kit 'core/policy/profiles.yml'); $d = $false
+  $out = foreach ($l in $lines) { if ($l -match '^defaults:') { $d = $true }; if ($d -and $l -match '^  profile: ') { "  profile: $profileName" } else { $l } }
+  $pt = TempFile (($out -join "`n") + "`n"); Put 'config' $pt '.sdlc/policy/profiles.yml'; Remove-Item -LiteralPath $pt -Force
+  if (-not (Test-Path -LiteralPath (TPath '.sdlc/.gitignore'))) { Say 'COPY   .sdlc/.gitignore'; if (-not $dry) { New-Item -ItemType Directory -Force -Path (TPath '.sdlc') | Out-Null; [IO.File]::WriteAllText((TPath '.sdlc/.gitignore'), "out/`n", $utf8) }; $script:created++ }
+  if (-not (Test-Path -LiteralPath (TPath '.sdlc/.gitattributes'))) { Say 'COPY   .sdlc/.gitattributes'; if (-not $dry) { [IO.File]::WriteAllText((TPath '.sdlc/.gitattributes'), "* text eol=lf`n", $utf8) }; $script:created++ }
+
+  # project files (never overwritten)
+  Put 'root' (Join-Path $kit 'core/templates/AGENTS.md') 'AGENTS.md'
+  Put 'root' (Join-Path $kit 'core/templates/.github/PULL_REQUEST_TEMPLATE.md') '.github/PULL_REQUEST_TEMPLATE.md'
+  Put 'root' (Join-Path $kit 'core/templates/.github/ISSUE_TEMPLATE/task.md') '.github/ISSUE_TEMPLATE/task.md'
+  Put 'root' (Join-Path $kit 'core/templates/.github/ISSUE_TEMPLATE/break-glass.md') '.github/ISSUE_TEMPLATE/break-glass.md'
+  $hasOwners = (Test-Path -LiteralPath (TPath 'CODEOWNERS')) -or (Test-Path -LiteralPath (TPath '.github/CODEOWNERS')) -or (Test-Path -LiteralPath (TPath 'docs/CODEOWNERS'))
+  if ($hasOwners) {
+    Say 'SKIP   CODEOWNERS (exists)'; $script:skipped++
+    foreach ($c in 'CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS') {
+      if (Test-Path -LiteralPath (TPath $c)) { if (-not (Covers (TPath $c))) { $script:todo += "add '/.sdlc/ @owner' to $c so kit changes need an owner's review" }; break }
+    }
+  }
+  elseif ($owners) {
+    $co = (Get-Content -LiteralPath (Join-Path $kit 'core/templates/CODEOWNERS') | Where-Object { $_ -notmatch '^# Replace' } | ForEach-Object { $_.Replace('@REPLACE-ME/maintainers', $owners) }) -join "`n"
+    $ct = TempFile ($co + "`n"); Put 'root' $ct 'CODEOWNERS'; Remove-Item -LiteralPath $ct -Force
+  } else { Say 'SKIP   CODEOWNERS (pass --owners @org/team)'; $script:todo += 'create CODEOWNERS with human owners (never agent accounts); re-run with --owners' }
+  if ($agent -eq 'claude') { $ct = TempFile "@AGENTS.md`n"; Put 'root' $ct 'CLAUDE.md'; Remove-Item -LiteralPath $ct -Force }
+
+  # hooks
+  if ($nohooks) { Say 'SKIP   hooks (--no-hooks)'; $script:todo += 'enable hooks: git config core.hooksPath .sdlc/hooks' }
+  else {
+    $cur = GitCfg 'core.hooksPath'
+    if (-not $cur -or $cur -eq '.sdlc/hooks') {
+      if ($cur -ne '.sdlc/hooks') { Say 'CONFIG core.hooksPath=.sdlc/hooks'; if (-not $dry) { $null = Run git -C $target config core.hooksPath .sdlc/hooks } }
+    } else { Say "SKIP   hooks (core.hooksPath already '$cur')"; $script:todo += "call .sdlc/hooks/* from your existing hooks ('$cur')" }
+  }
+  # config + manifest
+  if (-not $dry) {
+    New-Item -ItemType Directory -Force -Path (TPath '.sdlc') | Out-Null
+    $keys = [string[]]$new.Keys; [Array]::Sort($keys, [StringComparer]::Ordinal)
+    [IO.File]::WriteAllText($manifestPath, ((($keys | ForEach-Object { "$($new[$_])  $_" }) -join "`n") + "`n"), $utf8)
+    $ver = (Get-Content -LiteralPath (Join-Path $kit 'VERSION') -Raw).Trim()
+    $cfg = "version=$ver`nprofile=$profileName`nplatform=$platform`nagent=$agentTxt`nstack=$stack`n"
+    if ($license -eq 'none') { $cfg += "license=none`n" }
+    [IO.File]::WriteAllText((TPath '.sdlc/config'), $cfg, $utf8)
+  }
+  if ($platform -eq 'github') { $script:todo += 'review then apply rulesets as a human admin: sh .sdlc/adapters/github/apply.sh plan (Git Bash)' }
+  $script:todo += "mark scripts executable for Linux users: git add --chmod=+x .sdlc/hooks/* .sdlc/gates/*.sh .sdlc/adapters/*/*.sh"
+  $script:todo += "fill in 'Project facts' in AGENTS.md; set break_glass_users/agent_accounts in .sdlc/policy/profiles.yml"
+  Write-Output "summary: created=$($script:created) updated=$($script:updated) kept=$($script:kept) skipped=$($script:skipped)"
+  Write-Output 'next:'; foreach ($t in $script:todo) { Write-Output "  - $t" }
+  exit 0
+}
+
+# check
+# Drift detection, not tamper-proofing: anyone who can edit the kit can edit MANIFEST. The control is CODEOWNERS review of .sdlc/ plus server-side rules.
+# Do not run on an untrusted checkout: gates are only executed when managed files are intact.
+$fail = $false
+function Ok($m) { Write-Output "ok   $m" }
+function Bad($m) { Write-Output "FAIL $m"; $script:fail = $true }
+NoLink '.sdlc/MANIFEST'
+if (-not (Test-Path -LiteralPath $manifestPath)) { Write-Output 'FAIL not installed (no .sdlc/MANIFEST); run init'; exit 1 }
+$mod = $false
+$mtext = Get-Content -LiteralPath $manifestPath -Raw
+foreach ($core in '.sdlc/gates/run.sh', '.sdlc/hooks/commit-msg', '.sdlc/hooks/pre-commit', '.sdlc/hooks/pre-push', '.sdlc/policy/pr.rego') {
+  if ($mtext -notmatch ("(?m)  " + [regex]::Escape($core) + "\s*$")) { Bad "MANIFEST lacks core entry $core (truncated or edited)"; $mod = $true }
+}
+foreach ($l in (Get-Content -LiteralPath $manifestPath)) {
+  if ($l -match '^([0-9a-f]{64})  (.+)$') {
+    $h = $Matches[1]; $f = $Matches[2]; $p = TPath $f
+    $lnk = $null; try { $lnk = [IO.File]::GetAttributes($p) } catch { $lnk = $null }
+    if ($null -ne $lnk -and ($lnk -band [IO.FileAttributes]::ReparsePoint)) { Bad "$f is a symlink"; $mod = $true }
+    elseif (-not (Test-Path -LiteralPath $p)) { Bad "missing $f"; $mod = $true }
+    elseif ((Hash $p) -ne $h) { Bad "modified $f (re-run init --force to restore, via a reviewed PR)"; $mod = $true }
+  }
+}
+if (-not $mod) { Ok 'managed files intact' }
+if ((GitCfg 'core.hooksPath') -eq '.sdlc/hooks') { Ok 'hooks enabled' } else { Bad 'core.hooksPath is not .sdlc/hooks' }
+if (Test-Path -LiteralPath (TPath 'AGENTS.md')) { Ok 'AGENTS.md present' } else { Bad 'AGENTS.md missing' }
+$coPath = $null
+foreach ($c in 'CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS') { if (Test-Path -LiteralPath (TPath $c)) { $coPath = TPath $c; break } }
+if ($coPath) {
+  Ok 'CODEOWNERS present'
+  if (Covers $coPath) { Ok 'CODEOWNERS covers .sdlc/ (last matching rule has an owner)' } else { Bad 'CODEOWNERS does not give .sdlc/ an owner (last matching rule wins; add at the end: /.sdlc/ @owner)' }
+  $pfa = TPath '.sdlc/policy/profiles.yml'
+  if (Test-Path -LiteralPath $pfa) {
+    $agline = ''
+    foreach ($l in (Get-Content -LiteralPath $pfa)) { if ($l -match '^  agent_accounts:[ \t]*(.*)$') { $agline = (($Matches[1] -replace '[ \t]*#.*$', '')).Trim(); break } }
+    if ($agline -eq '[]') { }
+    elseif ($agline -match '^\[(.*)\]$') {
+      $inner = $Matches[1]
+      foreach ($a in ($inner -split '[,\s]+')) {
+        $a = $a.Trim("'", '"', '@'); if (-not $a) { continue }
+        if (-not (Valid $a '^[A-Za-z0-9._-]+(\[bot\])?$')) { Bad "agent account name not checkable: $a"; continue }
+        if (HasOwner $coPath "@$a") { Bad "agent account $a is a code owner" }
+      }
+    } else { Bad 'agent_accounts is not a one-line list like [a, b]; cannot verify agents are not code owners' }
+  }
+} else { Bad 'CODEOWNERS missing' }
+# security-relevant settings that are not hash-tracked: show them so a reviewer sees them on every check
+$cfgPath = TPath '.sdlc/config'
+if ((Test-Path -LiteralPath $cfgPath) -and ((Get-Content -LiteralPath $cfgPath -Raw) -match '(?m)^license=none\s*$')) { Write-Output 'info license gate DISABLED (license=none in .sdlc/config)' }
+$pf = TPath '.sdlc/policy/profiles.yml'
+if (Test-Path -LiteralPath $pf) {
+  $pt = Get-Content -LiteralPath $pf -Raw
+  $pp = ''; $bg = ''; $ag = ''
+  if ($pt -match '(?m)^  profile:[ \t]*(\S+)') { $pp = $Matches[1] }
+  if ($pt -match '(?m)^  break_glass_users:[ \t]*([^#\r\n]*)') { $bg = $Matches[1].Trim() }
+  if ($pt -match '(?m)^  agent_accounts:[ \t]*([^#\r\n]*)') { $ag = $Matches[1].Trim() }
+  Write-Output "info settings: profile=$pp break_glass_users=$bg agent_accounts=$ag"
+}
+# gates: need sh (Git for Windows). Fail closed if it cannot be found; only run when managed files are intact.
+if ($mod) { Bad 'gates not run: managed files modified (restore first; never run kit code you do not trust)' }
+else {
+  $sh = Get-Command sh -ErrorAction SilentlyContinue
+  if (-not $sh) {
+    $gitExe = (Get-Command git).Source
+    $cand = Join-Path (Split-Path (Split-Path $gitExe -Parent) -Parent) 'usr\bin\sh.exe'
+    if (Test-Path -LiteralPath $cand) { $shPath = $cand } else { $shPath = $null }
+  } else { $shPath = $sh.Source }
+  if (-not $shPath) { Bad 'cannot run gates: sh not found (install Git for Windows)' }
+  else {
+    Push-Location $target
+    $null = Run $shPath .sdlc/gates/run.sh
+    $rc = $script:rc; Pop-Location
+    if ($rc -eq 0) { Ok 'gates pass' } else { Bad 'gates fail (run: sh .sdlc/gates/run.sh)' }
+  }
+}
+if ($fail) { Write-Output 'sdlc check: FAILED'; exit 1 } else { Write-Output 'sdlc check: OK'; exit 0 }
