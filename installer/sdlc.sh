@@ -96,9 +96,11 @@ if [ "$cmd" = init ]; then
   ls "$target"/*.csproj "$target"/*.sln >/dev/null 2>&1 && stack="$stack${stack:+,}dotnet"
   echo "sdlc init: target=$target platform=$platform profile=$profile stack=${stack:-unknown} agent=${agent:-none}"
 
-  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
+  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
   # --- managed kit files (.sdlc/)
   for f in "$kit"/core/gates/*.sh; do put managed "$f" ".sdlc/gates/$(basename "$f")" x; done
+  for f in release.sh verify.sh audit-report.sh; do put managed "$kit/core/release/$f" ".sdlc/release/$f" x; done
+  put config "$kit/core/release/allowed_signers" ".sdlc/release/allowed_signers"
   for f in commit-msg pre-commit pre-push; do put managed "$kit/core/hooks/$f" ".sdlc/hooks/$f" x; done
   for f in gates.yml pr.rego pr_test.rego; do put managed "$kit/core/policy/$f" ".sdlc/policy/$f"; done
   if [ "$platform" != none ]; then
@@ -130,6 +132,7 @@ if [ "$cmd" = init ]; then
   if has_agent claude; then
     ak="$kit/adapters/agent/claude-code"
     put managed "$ak/guard.sh" ".sdlc/agents/claude-code/guard.sh" x
+    put managed "$ak/audit.sh" ".sdlc/agents/claude-code/audit.sh" x
     put managed "$ak/settings.json" ".sdlc/agents/claude-code/settings.json"
     put managed "$ak/manifest.yml" ".sdlc/agents/claude-code/manifest.yml"
     put root "$ak/CLAUDE.md" "CLAUDE.md"
@@ -197,6 +200,9 @@ if [ "$cmd" = check ]; then
   esac
   case ",$ag_cfg," in *",copilot,"*) grep -qs 'AGENTS.md' "$target/.github/copilot-instructions.md" && ok "copilot: instructions point to AGENTS.md" || bad "copilot: .github/copilot-instructions.md missing or does not mention AGENTS.md" ;; esac
   case ",$ag_cfg," in *",cursor,"*) grep -qs 'AGENTS.md' "$target/.cursor/rules/sdlc.mdc" && ok "cursor: rule points to AGENTS.md" || bad "cursor: .cursor/rules/sdlc.mdc missing or does not mention AGENTS.md" ;; esac
+  rs="$target/.sdlc/release/allowed_signers"
+  if [ -f "$rs" ]; then echo "info release signers: $(awk 'NF && $1 !~ /^#/' "$rs" | wc -l | tr -d ' ') configured in .sdlc/release/allowed_signers (trust anchor; changes need a code owner)"; fi
+  case ",$ag_cfg," in *",claude,"*) if grep -q 'agents/claude-code/audit\.sh' "$target/.claude/settings.json" 2>/dev/null; then echo "info agent audit hook: wired"; else echo "info agent audit hook: not wired (optional; see docs/12-release-audit.md)"; fi ;; esac
   [ -n "$ag_cfg" ] && [ "$ag_cfg" != none ] && echo "info agents: $ag_cfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)"
   co=""; for c in CODEOWNERS .github/CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { co="$target/$c"; break; }; done
   if [ -n "$co" ]; then

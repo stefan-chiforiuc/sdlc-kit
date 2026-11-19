@@ -184,4 +184,23 @@ rm .claude/settings.local.json
 # changing agent= in config must not switch the claude check off
 sed -i 's/^agent=.*/agent=none/' .sdlc/config
 printf '{}\n' > .claude/settings.json; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && has "$o" "although .sdlc/config agent= omits it" && ok "agent=none in config does not skip the claude check" || bad "agent=none must not skip claude check"
+
+# 21 release tooling and audit hook are installed, tracked and reported
+newtarget t26 https://github.com/acme/app.git; out init --owners @a/b --agent claude >/dev/null; git add -A
+for f in .sdlc/release/release.sh .sdlc/release/verify.sh .sdlc/release/audit-report.sh .sdlc/agents/claude-code/audit.sh; do [ -x "$f" ] && grep -q "  $f\$" .sdlc/MANIFEST || bad "not installed+tracked: $f"; done; ok "release scripts and audit hook installed, executable, hash-tracked"
+[ -f .sdlc/release/allowed_signers ] && ! grep -q "allowed_signers" .sdlc/MANIFEST && ok "allowed_signers is user config (copied once, not hash-tracked)" || bad "allowed_signers is config"
+grep -q 'agents/claude-code/audit.sh' .claude/settings.json && ok "settings template wires the audit hook" || bad "audit hook wired in settings"
+o=$(out check); [ $? -eq 0 ] && has "$o" "info release signers: 0 configured" && has "$o" "info agent audit hook: wired" && ok "check reports signers and audit hook wiring (info)" || bad "check info lines ($o)"
+printf 'alice@example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample\n' >> .sdlc/release/allowed_signers
+o=$(out init --owners @a/b --agent claude); has "$o" "KEEP   .sdlc/release/allowed_signers (your config)" && grep -q alice .sdlc/release/allowed_signers && ok "re-init keeps edited allowed_signers" || bad "re-init keeps allowed_signers"
+git add -A; o=$(out check); [ $? -eq 0 ] && has "$o" "info release signers: 1 configured" && ok "editing the trust anchor is surfaced, not a drift failure (code owners review it)" || bad "signers surfaced ($o)"
+echo '# x' >> .sdlc/release/release.sh; o=$(out check); [ $? -ne 0 ] && has "$o" "modified .sdlc/release/release.sh" && ok "tampered release script detected" || bad "tampered release script"
+sh "$I" init --force --owners @a/b --agent claude >/dev/null 2>&1; git add -A
+printf '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | sh .sdlc/agents/claude-code/audit.sh; [ $? -eq 0 ] && [ -f .sdlc/out/agent-audit.jsonl ] && ok "installed audit hook writes to .sdlc/out (git-ignored)" || bad "installed audit hook"
+git status --short | grep -q 'agent-audit' && bad "audit log must be git-ignored" || ok "audit log is git-ignored"
+python3 -c '
+import json,sys
+d=json.load(open(".claude/settings.json")); d["hooks"]["PreToolUse"]=[x for x in d["hooks"]["PreToolUse"] if x.get("matcher")]
+json.dump(d,open(".claude/settings.json","w"),indent=2)'
+o=$(out check); [ $? -eq 0 ] && has "$o" "info agent audit hook: not wired" && ok "audit hook is optional: unwired is reported but does not fail check" || bad "audit optional ($o)"
 exit $fail

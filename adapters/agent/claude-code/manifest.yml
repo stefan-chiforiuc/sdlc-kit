@@ -2,7 +2,7 @@ kind: agent
 name: claude-code
 detect: {files: [CLAUDE.md, .claude/settings.json]}
 provides:
-  managed: [guard.sh, settings.json, manifest.yml]     # copied to .sdlc/agents/claude-code/ (hash-tracked)
+  managed: [guard.sh, audit.sh, settings.json, manifest.yml]   # copied to .sdlc/agents/claude-code/ (hash-tracked); audit.sh logs tool-call attempts (optional hook, docs/12)
   project: [CLAUDE.md, .claude/settings.json, .claude/skills/*, .claude/agents/gate-reviewer.md]   # created only if absent
 verified_by: tests/agent-claude.sh                     # must mention "control: <id>" for every enforced/partial control
 controls:
