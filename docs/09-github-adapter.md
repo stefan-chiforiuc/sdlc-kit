@@ -14,12 +14,20 @@ sh .../audit-issue.sh <pr>   # stdin: data.sdlc.pr.audit lines -> audit issue (i
 | `SDLC_PROFILE` | team (default from `profiles.yml`), small, solo |
 | `SDLC_REQUIRED_CHECKS` | space list, default `harness` |
 | `SDLC_BREAK_GLASS_TEAM_ID` | optional Team allowed to bypass via PR only |
-| `SDLC_AGENT_ACCOUNTS` | agent logins to verify (not admin/maintain, not code owners); `check` fails if empty unless `SDLC_NO_AGENTS=1` |
+| `SDLC_AGENT_ACCOUNTS` | agent logins to verify (not admin/maintain, not code owners, not environment reviewers); `check` fails if empty unless `SDLC_NO_AGENTS=1` |
+| `SDLC_ENVIRONMENTS` | e.g. `production staging`: environments that gate deploys on a human reviewer; `check` fails if empty unless `SDLC_NO_DEPLOY=1` |
+| `SDLC_ENV_REVIEWERS` | required with environments: numeric ids, `User:123 Team:456` (max 6; one approval is enough) |
 
 Ruleset: no delete, no force push, linear history, PR required (profile approvals, code owners, last-push approval, stale dismissal, thread resolution), strict required checks.
 
+Deploy approvals (ADR 0010): each environment gets the exact reviewers you list, `prevent_self_review` (false only for `solo`), `wait_timer` = the solo cooling-off delay (0 otherwise; `check` accepts that or longer; solo needs a numeric `cooling_off_hours`), and deployments only from protected branches. `check` fails on any difference, on an agent reviewer, or if deploys are not limited to protected branches. A job is only gated if it names the environment:
+```yaml
+  deploy:
+    environment: production            # waits for a human reviewer
+    permissions: { id-token: write }   # prefer OIDC to long-lived cloud secrets
+```
 Safety: env values are validated (no JSON/sed injection), `SDLC_API` must be https, the token is sent via a private header file (not argv), `check` fails when it cannot verify something (API error, hidden bypass list).
-Limits: the agent guard hook is a heuristic (never give agents an admin token); sed/grep need GNU or Git Bash (macOS untested); agent-admin check uses unverified `role_name` values and misses custom roles/team grants; `check` is a drift check, not a full diff.
+Limits: the kit does not write deploy workflows; agents' team membership is not checked; the admin-bypass setting and paid-plan requirements for private repos are not verified; the agent guard hook is a heuristic (never give agents an admin token); sed/grep need GNU or Git Bash (macOS untested); agent-admin check uses unverified `role_name` values and misses custom roles/team grants; `check` is a drift check, not a full diff.
 
 Check before applying to a live repo:
 - Linear history forces squash/rebase merges (this repo currently uses merge commits).

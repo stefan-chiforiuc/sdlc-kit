@@ -9,7 +9,8 @@ Native tooling only (`sh`, `git`, OpenSSH): no Node or Python needed in your pro
 ```
 anyone (human or agent) -> branch -> PR
    local:   hooks (commit lint, secrets) + gates (secrets, SAST, deps, license, SBOM), pre-push
-   server:  ruleset on the default branch: 2 human approvals, code owners, required checks, no bypass
+   server:  ruleset on the default branch: 2 human approvals, code owners, required checks, no bypass;
+            production environments can require a human reviewer (never an agent) and deploy only from protected branches (see docs/09 limits)
    agents:  own identity, no admin; client-side guard where the tool supports it (convenience, not the gate)
    release: signed tag -> signed bundle + provenance, verifiable offline; humans only (key custody)
 ```

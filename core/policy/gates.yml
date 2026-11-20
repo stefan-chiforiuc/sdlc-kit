@@ -7,3 +7,4 @@ gates:
   - id: code-owner-review     # sensitive paths need an owner
   - id: break-glass-recorded  # emergency use is human-only and audited
   - id: agent-no-admin        # agent tokens cannot change rules or approve
+  - id: deploy-human-approval # a deploy to a protected environment needs a human reviewer who is not an agent, from a protected branch
