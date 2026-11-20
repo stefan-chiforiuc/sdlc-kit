@@ -78,7 +78,7 @@ has() { printf '%s' "$n" | grep -Eqi -- "$1"; }
 has 'core\.hookspath|GIT_CONFIG' && block "do not change git hook configuration (core.hooksPath / GIT_CONFIG*)"
 has 'gh +pr +merge|gh +pr +review[^|;&]*( --a| -[A-Za-z]*a)|pulls/[0-9]+/(merge|reviews)' && block "agents cannot merge or approve"
 has 'gh +api[^|;&]*graphql[^|;&]*(mergePullRequest|addPullRequestReview|enablePullRequestAutoMerge|approve)' && block "agents cannot merge or approve (GraphQL)"
-if has '(gh +api|curl|wget)[^|;&]*(rulesets|/protection)' && has '(-X|--request|--method)[ =]*(PUT|PATCH|POST|DELETE)|--data| -d '; then block "agents cannot change rulesets or branch protection"; fi
+if has '(gh +api|curl|wget)[^|;&]*(rulesets|/protection|/environments)' && has '(-X|--request|--method)[ =]*(PUT|PATCH|POST|DELETE)| -[fFdT]| --(data|field|raw-field|input|json|upload-file)'; then block "agents cannot change rulesets, branch protection or deployment environments"; fi
 has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a human admin runs apply"
 
 # writes to protected paths from the shell: block-level (.sdlc, .claude, .git, mcp config) and ask-level (CODEOWNERS, .github, AGENTS.md, CLAUDE.md, .cursor)
