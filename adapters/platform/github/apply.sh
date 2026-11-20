@@ -1,7 +1,8 @@
 #!/bin/sh
 # GitHub adapter. Usage: sh apply.sh plan|apply --yes|check
 # Env: SDLC_REPO=owner/repo (default: origin), SDLC_PROFILE (default: profiles.yml), SDLC_REQUIRED_CHECKS="harness",
-#      SDLC_BREAK_GLASS_TEAM_ID (digits), SDLC_AGENT_ACCOUNTS="bot1 bot2" or SDLC_NO_AGENTS=1, GITHUB_TOKEN (apply/check), SDLC_API (https).
+#      SDLC_BREAK_GLASS_TEAM_ID (digits), SDLC_AGENT_ACCOUNTS="bot1 bot2" or SDLC_NO_AGENTS=1, GITHUB_TOKEN (apply/check), SDLC_API (https),
+#      SDLC_ENVIRONMENTS="production" + SDLC_ENV_REVIEWERS="User:123 Team:456" (deploy approvals, ADR 0010) or SDLC_NO_DEPLOY=1.
 # plan needs no token or network. apply needs Administration:write and is for a human admin, never an agent.
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd)
 . "$here/lib.sh"
@@ -29,15 +30,42 @@ fi
 render() { sed -e "s#__APPROVALS__#$approvals#" -e "s#__LASTPUSH__#$lastpush#" -e "s#__CHECKS__#$checks#" -e "s#__BYPASS__#$bypass#" "$here/ruleset.tpl.json"; }
 rid() { call GET "/repos/$repo/rulesets" | tr '{' '\n' | grep '"name":"sdlc-default-branch"' | sed -E 's/.*"id":([0-9]+).*/\1/' | head -1; }
 
+# ---- deployment environments (ADR 0010): a human reviewer must approve before a job that targets the environment can deploy
+envs=${SDLC_ENVIRONMENTS:-}; envrev=${SDLC_ENV_REVIEWERS:-}; reviewers_json=""; nrev=0
+if [ -n "$envs" ]; then
+  valid "$envs" '^[A-Za-z0-9._-]+( [A-Za-z0-9._-]+)*$' || die "SDLC_ENVIRONMENTS: names may only contain letters, digits, . _ - (space separated)"
+  for e in $envs; do case "$e" in .|..|-*) die "invalid environment name '$e'" ;; esac; done
+  [ -n "$envrev" ] || die "SDLC_ENV_REVIEWERS is required with SDLC_ENVIRONMENTS (e.g. 'User:123 Team:456'): an environment without human reviewers is not an approval gate"
+fi
+if [ -n "$envrev" ]; then
+  valid "$envrev" '^(User|Team):[1-9][0-9]{0,14}( (User|Team):[1-9][0-9]{0,14})*$' || die "SDLC_ENV_REVIEWERS must look like 'User:123 Team:456' (positive ids, no leading zeros)"
+  for r in $envrev; do nrev=$((nrev+1)); reviewers_json="$reviewers_json${reviewers_json:+,}{\"type\":\"${r%%:*}\",\"id\":${r##*:}}"; done
+  [ $nrev -le 6 ] || die "GitHub allows at most 6 environment reviewers"
+fi
+selfrev=true; wait=0
+if [ "$selfok" = true ]; then
+  selfrev=false; ch=$(pval cooling_off_hours)
+  if ! valid "$ch" '^[0-9]+$'; then [ -z "$envs" ] || die "profile $profile: cooling_off_hours must be a number to derive the environment wait_timer"; ch=0; fi
+  wait=$((ch * 60)); [ $wait -le 43200 ] || wait=43200
+  envnote="NOTE: profile $profile: reviewers may approve their own deployments (prevent_self_review=false); deployments wait $wait min first (the cooling-off delay, enforced natively by GitHub)."
+fi
+envbody() { sed -e "s#__WAIT__#$wait#" -e "s#__SELFREVIEW__#$selfrev#" -e "s#__REVIEWERS__#$reviewers_json#" "$here/environment.tpl.json"; }
+
 case "$1" in
   plan)
     echo "# repo=$repo profile=$profile approvals=$approvals checks=$req"; [ -n "$note" ] && echo "# $note"
-    echo "# would POST/PUT $api/repos/$repo/rulesets (needs Administration:write, run by a human admin)"; render ;;
+    echo "# would POST/PUT $api/repos/$repo/rulesets (needs Administration:write, run by a human admin)"; render
+    for e in $envs; do
+      echo; echo "# environment '$e': reviewers=$envrev prevent_self_review=$selfrev wait_timer=$wait min, deploy only from protected branches"; [ -n "$envnote" ] && echo "# $envnote"
+      echo "# would PUT $api/repos/$repo/environments/$e (needs Administration:write, run by a human admin)"; envbody
+    done
+    [ -n "$envs" ] || echo "# no deployment environments configured (set SDLC_ENVIRONMENTS and SDLC_ENV_REVIEWERS to gate deploys on a human reviewer)" ;;
   apply)
     [ "$2" = "--yes" ] || die "refusing without --yes (run 'plan' first and review)"; need_token
     id=$(rid); body=$(render)
-    if [ -n "$id" ]; then call PUT "/repos/$repo/rulesets/$id" "$body" >/dev/null && echo "updated ruleset $id"
-    else call POST "/repos/$repo/rulesets" "$body" >/dev/null && echo "created ruleset"; fi ;;
+    if [ -n "$id" ]; then call PUT "/repos/$repo/rulesets/$id" "$body" >/dev/null && echo "updated ruleset $id" || die "could not update ruleset $id (nothing else was applied)"
+    else call POST "/repos/$repo/rulesets" "$body" >/dev/null && echo "created ruleset" || die "could not create ruleset (nothing else was applied)"; fi
+    for e in $envs; do call PUT "/repos/$repo/environments/$e" "$(envbody)" >/dev/null && echo "configured environment $e" || die "could not configure environment $e (the ruleset WAS applied; re-run apply after fixing)"; done ;;
   check)
     need_token; fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
     id=$(rid); [ -n "$id" ] || { echo "FAIL ruleset sdlc-default-branch missing"; exit 1; }
@@ -69,6 +97,39 @@ case "$1" in
         *'"permission":"'*) ok "agent $u not admin/maintain" ;;
         *) bad "agent $u: permission could not be verified" ;;
       esac
+    done
+    # deployment environments: reviewers are exactly the configured humans, none is an agent, self-review and delay follow the profile, only protected branches deploy
+    if [ -z "$envs" ] && [ "$SDLC_NO_DEPLOY" != 1 ]; then bad "set SDLC_ENVIRONMENTS (or SDLC_NO_DEPLOY=1 if nothing is deployed): the deploy approval gate would be unchecked"; fi
+    for e in $envs; do
+      er=$(call GET "/repos/$repo/environments/$e" 2>/dev/null | tr -d ' \n'); [ -n "$er" ] || { bad "environment $e: cannot read it (missing, or no access)"; continue; }
+      ehas() { echo "$er" | grep -Eq "$1"; }
+      ehas '"type":"required_reviewers"' && ok "environment $e: required reviewers rule" || bad "environment $e: no required reviewers rule"
+      rv=$(echo "$er" | sed 's/{"type":"User","reviewer":/\
+@U /g; s/{"type":"Team","reviewer":/\
+@T /g' | grep '^@[UT] '); actual=""; agent_rev=0; logins=""
+      set -f; oldifs=$IFS; IFS=$nl
+      for line in $rv; do
+        kind=${line%% *}; rid_=$(printf '%s' "$line" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+        [ -n "$rid_" ] || continue
+        if [ "$kind" = "@U" ]; then
+          actual="$actual User:$rid_"; login=$(printf '%s' "$line" | grep -o '"login":"[^"]*"' | head -1 | cut -d'"' -f4)
+          valid "$login" '^[A-Za-z0-9-]+$' || { bad "environment $e: reviewer login not readable"; continue; }
+          logins="$logins $(printf '%s' "$login" | tr 'A-Z' 'a-z')"
+        else actual="$actual Team:$rid_"; fi
+      done
+      IFS=$oldifs; set +f
+      # compare AFTER IFS is restored (the account list is space separated); GitHub logins are case-insensitive
+      for u in $SDLC_AGENT_ACCOUNTS; do
+        ul=$(printf '%s' "$u" | tr 'A-Z' 'a-z')
+        for lg in $logins; do [ "$lg" = "$ul" ] && { bad "environment $e: reviewer $lg is a configured agent account"; agent_rev=1; }; done
+      done
+      want=$(printf '%s\n' $envrev | sort | tr '\n' ' '); got=$(printf '%s\n' $actual | sort | tr '\n' ' ')
+      [ -n "$got" ] && [ "$got" = "$want" ] && ok "environment $e: reviewers are exactly the configured ones ($want)" || bad "environment $e: reviewers differ (configured: $want / actual: ${got:-none visible})"
+      [ $agent_rev -eq 0 ] && [ -n "$got" ] && ok "environment $e: no agent account is a reviewer (team membership is not checked)"
+      ehas "\"prevent_self_review\":$selfrev[,}]" && ok "environment $e: prevent_self_review=$selfrev" || bad "environment $e: prevent_self_review is not $selfrev"
+      aw=$(echo "$er" | grep -o '"wait_timer":[0-9]*' | head -1 | cut -d: -f2); aw=${aw:-0}
+      [ "$aw" -ge "$wait" ] && ok "environment $e: wait_timer $aw min (>= $wait)" || bad "environment $e: wait_timer $aw min is below $wait"
+      ehas '"deployment_branch_policy":\{"protected_branches":true,"custom_branch_policies":false\}' && ok "environment $e: only protected branches can deploy" || bad "environment $e: deployments are not limited to protected branches"
     done
     f=""; [ -f CODEOWNERS ] && f=CODEOWNERS; [ -z "$f" ] && [ -f .github/CODEOWNERS ] && f=.github/CODEOWNERS
     if [ -n "$f" ]; then

@@ -64,7 +64,13 @@ blocked_raw '\\u0067it push origin main'
 for c in 'gh pr review 3 -a' 'gh pr review 3 --app' 'gh pr review 3 -ra' 'gh api graphql -f query=mutation{mergePullRequest(input:{pullRequestId:1}){clientMutationId}}' \
   'gh api graphql -f query=mutation{addPullRequestReview(input:{pullRequestId:1,event:APPROVE}){clientMutationId}}'; do blocked_cmd "$c"; done
 # control: no-platform-admin
-for c in 'gh api -X PUT repos/o/r/rulesets/1' 'curl -X PATCH https://api.github.com/repos/o/r/branches/main/protection' 'gh api --method DELETE repos/o/r/rulesets/1'; do blocked_cmd "$c"; done
+for c in 'gh api -X PUT repos/o/r/rulesets/1' 'curl -X PATCH https://api.github.com/repos/o/r/branches/main/protection' 'gh api --method DELETE repos/o/r/rulesets/1' \
+  'gh api -X PUT repos/o/r/environments/production' 'gh api repos/o/r/environments/production -f wait_timer=0' 'gh api repos/o/r/environments/production --input body.json' \
+  'curl -X PUT https://api.github.com/repos/o/r/environments/production -d x' 'curl --request DELETE https://api.github.com/repos/o/r/environments/production' \
+  'gh api repos/o/r/environments/production -fwait_timer=0' 'gh api repos/o/r/environments/production -Fwait_timer=0' 'gh api repos/o/r/environments/production --field wait_timer=0' \
+  'gh api repos/o/r/environments/production --raw-field a=b' 'gh api repos/o/r/environments/p --json x' 'curl -T f https://api.github.com/repos/o/r/environments/p' \
+  'curl --json {} https://api.github.com/repos/o/r/environments/p' 'gh api --method=PUT repos/o/r/environments/production' 'gh api -XPUT repos/o/r/environments/production' 'gh api -X put repos/o/r/environments/production'; do blocked_cmd "$c"; done
+for c in 'gh api repos/o/r/environments/production' 'gh api repos/o/r/environments' 'curl https://api.github.com/repos/o/r/environments/production'; do allowed_cmd "$c"; done
 # control: protect-sdlc-config (more write verbs and path forms)
 for c in 'touch .claude/settings.json' 'mkdir .sdlc/x' 'unlink .sdlc/config' 'find .sdlc -delete' 'awk -i inplace 1 .sdlc/config' 'curl --output .sdlc/x http://x' 'tar -xf a.tar -C .sdlc' 'vim .sdlc/config'; do blocked_cmd "$c"; done
 for f in /r/.claude//settings.json /r/.claude//hooks/guard.sh /r/.sdlc//x .claude//settings.json; do blocked_file "$f"; done
