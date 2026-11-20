@@ -15,4 +15,4 @@ The kit must be installable into existing repos on Linux and Windows without Nod
 - `sdlc.sh` and `sdlc.ps1` implement the same behavior and manifest format; gates and the platform adapter stay in sh (Git for Windows provides it).
 
 ## Consequences
-Two installers to keep in parity (harness greps the shared flags/tokens only; `tests/installer.ps1` covers a subset of the scenarios in `tests/installer.sh`). `sdlc.ps1` is UNVERIFIED until run on Windows.
+Two installers to keep in parity (harness greps the shared flags/tokens only; `tests/installer.ps1` covers a subset of the scenarios in `tests/installer.sh`). `sdlc.ps1` verified on Windows PowerShell 5.1 and PowerShell 7.6; symlink refusal untested there.

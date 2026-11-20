@@ -18,7 +18,7 @@ for m in adapters/platform/*/manifest.yml; do
 done
 [ $con -eq 0 ] && ok "adapter contract"
 sh tests/installer.sh >/dev/null && ok "installer tests (sh)" || bad "installer tests (sh)"
-# installer surface: sdlc.ps1 must mention the same flags and output tokens as sdlc.sh (ps1 itself is UNVERIFIED until run on Windows)
+# installer surface: sdlc.ps1 must mention the same flags and output tokens as sdlc.sh (behaviour is tested by tests/installer.ps1, which runs on Windows only)
 par=0
 for t in --target --profile --platform --agent --owners --license --dry-run --force --no-hooks init check 'COPY   ' 'UPDATE ' 'KEEP   ' 'SKIP   ' 'summary: created=' 'sdlc check: OK' 'modified ' 'core.hooksPath'; do
   grep -qF -- "$t" installer/sdlc.sh && grep -qF -- "$t" installer/sdlc.ps1 || { bad "installer parity: '$t'"; par=1; }

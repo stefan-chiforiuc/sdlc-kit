@@ -2,7 +2,7 @@
 
 Run from a checkout of this kit, against your project (a git repo). Linux / Git Bash:
 `sh installer/sdlc.sh init --dry-run` then `sh installer/sdlc.sh init --owners @org/team`
-Windows: `powershell -File installer\sdlc.ps1 init --dry-run` (UNVERIFIED, see below).
+Windows: `powershell -File installer\sdlc.ps1 init --dry-run` (verified on Windows PowerShell 5.1 and PowerShell 7.6, see below; `pwsh -File` also works).
 
 | Command / flag | Effect |
 |---|---|
@@ -20,5 +20,5 @@ After init: review `.sdlc/adapters/github/apply.sh plan`, fill `AGENTS.md`, set 
 
 `check` is drift detection, not tamper-proofing: anyone who can edit the kit can edit `MANIFEST`. The real control is a code owner reviewing every `.sdlc/` change (CODEOWNERS must cover it) plus server-side rules. `check` runs gates only when kit files are intact; do not run it on an untrusted checkout. `--owners` accepts any `@name`; "humans only" is enforced only for accounts listed in `agent_accounts` (flow list `[a, b]`).
 
-Windows status: `sdlc.ps1` and `tests/installer.ps1` are written but UNVERIFIED (not run yet). Run the test script once and report failures. Scripts need `git add --chmod=+x` for Linux users (init prints it).
+Windows status: `tests/installer.ps1` passes (59 checks, incl. release-tooling and audit-hook install) on Windows 11 under Windows PowerShell 5.1 and PowerShell 7.6 (2026-11-20); it runs `sdlc.ps1` under whichever engine runs the test. Symlink refusal is not tested on Windows. Scripts need `git add --chmod=+x` for Linux users (init prints it).
 Do not pipe a download into a shell; clone the kit at a tag and run the script (our sast gate forbids it).

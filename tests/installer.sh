@@ -177,6 +177,7 @@ python3 -c '
 import json,sys
 d=json.load(open(sys.argv[1])); d["hooks"]["PreToolUse"]=[d["hooks"]["PreToolUse"][0]]
 print(json.dumps(d,indent=2))' "$tmp/settings.good" > .claude/settings.json
+[ "$(grep -c 'agents/claude-code/guard\.sh' .claude/settings.json)" -eq 1 ] && grep -q '"matcher": "Bash"' .claude/settings.json && ok "single-matcher fixture has only the Bash guard entry" || bad "single-matcher fixture invalid (python3 missing?)"
 o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "single matcher (no Edit|Write) fails" || bad "single matcher fails"
 cp "$tmp/settings.good" .claude/settings.json; o=$(out check); [ $? -eq 0 ] && ok "template wiring passes" || bad "template wiring passes"
 printf '{"disableAllHooks": "true"}\n' > .claude/settings.local.json; o=$(out check); [ $? -ne 0 ] && has "$o" "hooks disabled" && ok "disableAllHooks string form detected" || bad "disableAllHooks string form"
@@ -197,7 +198,7 @@ git add -A; o=$(out check); [ $? -eq 0 ] && has "$o" "info release signers: 1 co
 echo '# x' >> .sdlc/release/release.sh; o=$(out check); [ $? -ne 0 ] && has "$o" "modified .sdlc/release/release.sh" && ok "tampered release script detected" || bad "tampered release script"
 sh "$I" init --force --owners @a/b --agent claude >/dev/null 2>&1; git add -A
 printf '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | sh .sdlc/agents/claude-code/audit.sh; [ $? -eq 0 ] && [ -f .sdlc/out/agent-audit.jsonl ] && ok "installed audit hook writes to .sdlc/out (git-ignored)" || bad "installed audit hook"
-git status --short | grep -q 'agent-audit' && bad "audit log must be git-ignored" || ok "audit log is git-ignored"
+git check-ignore -q .sdlc/out/agent-audit.jsonl && ! git status --short --untracked-files=all | grep -q 'agent-audit' && ok "audit log is git-ignored" || bad "audit log must be git-ignored"
 python3 -c '
 import json,sys
 d=json.load(open(".claude/settings.json")); d["hooks"]["PreToolUse"]=[x for x in d["hooks"]["PreToolUse"] if x.get("matcher")]
