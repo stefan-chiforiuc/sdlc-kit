@@ -1,5 +1,5 @@
 # Windows tests for installer/sdlc.ps1 (mirrors tests/installer.sh). Run: powershell -File tests\installer.ps1
-# STATUS: UNVERIFIED - never executed (no PowerShell on the authoring machine). Expect to fix small issues on first run.
+# STATUS: verified on Windows PowerShell 5.1 (Windows 11, 2026-11-20): 49 checks pass. Not covered here: symlink refusal (NoLink), guard.sh behaviour, exec bit (see tests/installer.sh).
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $I = Join-Path $root 'installer\sdlc.ps1'
@@ -90,10 +90,70 @@ try {
   Set-Location (Join-Path $tmp 't1')
   $o = Sdlc init --profile nope; Check ($script:rc -ne 0) 'bad profile rejected'
   $o = Sdlc init --owners "a;rm"; Check ($script:rc -ne 0) 'owners shell chars rejected'
-  $o = Sdlc init --agent cursor; Check ($script:rc -ne 0) 'unsupported agent rejected'
+  $o = Sdlc init --agent windsurf; Check ($script:rc -ne 0) 'unsupported agent rejected'
   $o = Sdlc init --license MIT; Check ($script:rc -ne 0) 'bad --license rejected'
   $o = Sdlc init --bogus; Check ($script:rc -ne 0) 'unknown option rejected'
   $o = Sdlc init --target $root; Check (($script:rc -ne 0) -and ($o -match 'kit itself')) 'kit as target rejected'
+
+  # agent adapters (mirrors tests/installer.sh section 19)
+  function Has($o, $s) { return ([string]$o).Contains($s) }
+  function WriteText($p, $t) { [IO.File]::WriteAllText((Join-Path (Get-Location) $p), $t) }
+  NewTarget 't22' 'https://github.com/acme/app.git'
+  $o = Sdlc init --owners '@a/b' --agent 'claude,copilot,cursor,codex'
+  $miss = $false
+  foreach ($f in 'CLAUDE.md', '.claude/settings.json', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool/SKILL.md', '.claude/agents/gate-reviewer.md', '.github/copilot-instructions.md', '.cursor/rules/sdlc.mdc', '.sdlc/agents/claude-code/guard.sh', '.sdlc/agents/claude-code/settings.json') { if (-not (Test-Path $f)) { Bad "agent file missing: $f"; $miss = $true } }
+  Check (-not $miss) 'agent files created'
+  Check ((Get-Content .sdlc/config -Raw) -match '(?m)^agent=claude,copilot,cursor,codex') 'agents recorded in config'
+  Check ((Get-Content .claude/settings.json -Raw) -match 'agents/claude-code/guard\.sh') 'guard installed and wired'
+  Invoke-Git add -A | Out-Null
+  $o = Sdlc check; Check (($script:rc -eq 0) -and (Has $o 'claude: guard hook wired') -and (Has $o 'copilot: instructions point') -and (Has $o 'cursor: rule points')) 'check verifies each configured agent'
+  $o = Sdlc init --owners '@a/b'; Check ((Get-Content .sdlc/config -Raw) -match '(?m)^agent=claude,copilot,cursor,codex') 're-init keeps configured agents'
+  Add-Content .sdlc/agents/claude-code/guard.sh '# x'
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'modified .sdlc/agents/claude-code/guard.sh')) 'tampered guard detected'
+  Sdlc init --force --owners '@a/b' | Out-Null
+  WriteText '.claude/settings.local.json' "{`"disableAllHooks`": true}`n"
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'hooks disabled in settings.local.json')) 'disableAllHooks detected'
+  Remove-Item .claude/settings.local.json
+  WriteText '.github/copilot-instructions.md' "no pointer here`n"
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'copilot: .github/copilot-instructions.md missing or does not mention')) 'copilot file without AGENTS.md pointer fails'
+
+  NewTarget 't23' 'https://github.com/acme/app.git'
+  New-Item -ItemType Directory .claude | Out-Null; WriteText '.claude/settings.json' "{`"permissions`":{}}`n"
+  Invoke-Git add -A | Out-Null; Invoke-Git commit -qm 'chore: own settings' | Out-Null
+  $o = Sdlc init --owners '@a/b' --agent claude
+  Check (((Get-Content .claude/settings.json -Raw).Trim() -eq '{"permissions":{}}') -and (Has $o 'wire the Claude guard')) 'existing .claude/settings.json kept, wiring TODO shown'
+  Invoke-Git add -A | Out-Null
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'does not wire')) 'check fails until guard is wired'
+  Copy-Item .sdlc/agents/claude-code/settings.json .claude/settings.json -Force; Invoke-Git add -A | Out-Null
+  $o = Sdlc check; Check ($script:rc -eq 0) 'check passes once guard is wired'
+  $o = Sdlc init --agent 'claude,foo'; Check ($script:rc -ne 0) 'mixed valid/invalid agent list rejected'
+
+  NewTarget 't24' 'https://github.com/acme/app.git'
+  $o = Sdlc init --owners '@a/b'
+  Check ((-not (Test-Path .claude)) -and (-not (Test-Path .cursor)) -and ((Get-Content .sdlc/config -Raw) -match '(?m)^agent=none')) 'no --agent: no agent files'
+
+  # wiring check cannot be fooled by a string, a single matcher, or onFailure override (mirrors section 20)
+  NewTarget 't25' 'https://github.com/acme/app.git'
+  Sdlc init --owners '@a/b' --agent claude | Out-Null; Invoke-Git add -A | Out-Null
+  $good = [IO.File]::ReadAllText((Join-Path (Get-Location) '.claude/settings.json'))
+  WriteText '.claude/settings.json' "{`"_comment`":`"agents/claude-code/guard.sh Edit|Write onFailure block`",`"hooks`":{}}`n"
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'does not wire')) 'guard path only in a comment fails'
+  WriteText '.claude/settings.json' ($good.Replace('"onFailure": "block"', '"onFailure": "continue"'))
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'does not wire')) 'onFailure=continue fails'
+  $j = $good | ConvertFrom-Json; $j.hooks.PreToolUse = @($j.hooks.PreToolUse[0])
+  WriteText '.claude/settings.json' ($j | ConvertTo-Json -Depth 20)
+  $pt = @((Get-Content .claude/settings.json -Raw | ConvertFrom-Json).hooks.PreToolUse)
+  Check (($pt.Count -eq 1) -and ($pt[0].matcher -eq 'Bash')) 'single-matcher fixture is valid JSON with only the Bash matcher'
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'does not wire')) 'single matcher (no Edit|Write) fails'
+  WriteText '.claude/settings.json' $good
+  $o = Sdlc check; Check ($script:rc -eq 0) 'template wiring passes'
+  WriteText '.claude/settings.local.json' "{`"disableAllHooks`": `"true`"}`n"
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'hooks disabled')) 'disableAllHooks string form detected'
+  Remove-Item .claude/settings.local.json
+  # changing agent= in config must not switch the claude check off
+  WriteText '.sdlc/config' (([IO.File]::ReadAllText((Join-Path (Get-Location) '.sdlc/config'))) -replace '(?m)^agent=.*$', 'agent=none')
+  WriteText '.claude/settings.json' "{}`n"
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'does not wire') -and (Has $o 'although .sdlc/config agent= omits it')) 'agent=none in config does not skip the claude check'
 } finally {
   Set-Location $root
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
