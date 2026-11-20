@@ -177,7 +177,8 @@ try {
   $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'modified .sdlc/release/release.sh')) 'tampered release script detected'
   Sdlc init --force --owners '@a/b' --agent claude | Out-Null; Invoke-Git add -A | Out-Null
   New-Item -ItemType Directory -Force .sdlc/out | Out-Null; WriteText '.sdlc/out/agent-audit.jsonl' "{}`n"
-  Check (-not ((Invoke-Git status --short --untracked-files=all) -match 'agent-audit')) 'audit log is git-ignored'
+  Invoke-Git check-ignore -q .sdlc/out/agent-audit.jsonl | Out-Null; $ign = ($LASTEXITCODE -eq 0)
+  Check ($ign -and -not ((Invoke-Git status --short --untracked-files=all) -match 'agent-audit')) 'audit log is git-ignored'
   $j = Get-Content .claude/settings.json -Raw | ConvertFrom-Json
   $j.hooks.PreToolUse = @($j.hooks.PreToolUse | Where-Object { $_.matcher })
   WriteText '.claude/settings.json' ($j | ConvertTo-Json -Depth 20)
