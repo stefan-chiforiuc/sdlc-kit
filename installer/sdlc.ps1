@@ -146,9 +146,11 @@ if ($cmd -eq 'init') {
   $agentTxt = if ($agent) { $agent } else { 'none' }
   Write-Output "sdlc init: target=$target platform=$platform profile=$profileName stack=$stack agent=$agentTxt"
 
-  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/agents', '.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
+  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/agents', '.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
   # managed kit files (.sdlc/)
   foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $kit 'core/gates') -Filter *.sh | Sort-Object Name)) { Put 'managed' $f.FullName ".sdlc/gates/$($f.Name)" }
+  foreach ($f in 'release.sh', 'verify.sh', 'audit-report.sh') { Put 'managed' (Join-Path $kit "core/release/$f") ".sdlc/release/$f" }
+  Put 'config' (Join-Path $kit 'core/release/allowed_signers') '.sdlc/release/allowed_signers'
   foreach ($f in 'commit-msg', 'pre-commit', 'pre-push') { Put 'managed' (Join-Path $kit "core/hooks/$f") ".sdlc/hooks/$f" }
   foreach ($f in 'gates.yml', 'pr.rego', 'pr_test.rego') { Put 'managed' (Join-Path $kit "core/policy/$f") ".sdlc/policy/$f" }
   if ($platform -ne 'none') {
@@ -183,6 +185,7 @@ if ($cmd -eq 'init') {
   if ($agentList -contains 'claude') {
     $ak = Join-Path $kit 'adapters/agent/claude-code'
     Put 'managed' (Join-Path $ak 'guard.sh') '.sdlc/agents/claude-code/guard.sh'
+    Put 'managed' (Join-Path $ak 'audit.sh') '.sdlc/agents/claude-code/audit.sh'
     Put 'managed' (Join-Path $ak 'settings.json') '.sdlc/agents/claude-code/settings.json'
     Put 'managed' (Join-Path $ak 'manifest.yml') '.sdlc/agents/claude-code/manifest.yml'
     Put 'root' (Join-Path $ak 'CLAUDE.md') 'CLAUDE.md'
@@ -286,6 +289,16 @@ if ($agCfgList -contains 'copilot') {
 }
 if ($agCfgList -contains 'cursor') {
   if ((Test-Path -LiteralPath (TPath '.cursor/rules/sdlc.mdc')) -and ((Get-Content -LiteralPath (TPath '.cursor/rules/sdlc.mdc') -Raw) -match 'AGENTS\.md')) { Ok 'cursor: rule points to AGENTS.md' } else { Bad 'cursor: .cursor/rules/sdlc.mdc missing or does not mention AGENTS.md' }
+}
+$rsPath = TPath '.sdlc/release/allowed_signers'
+if (Test-Path -LiteralPath $rsPath) {
+  $rsN = @(Get-Content -LiteralPath $rsPath | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') }).Count
+  Write-Output "info release signers: $rsN configured in .sdlc/release/allowed_signers (trust anchor; changes need a code owner)"
+}
+if ($agCfgList -contains 'claude') {
+  $csPath = TPath '.claude/settings.json'
+  if ((Test-Path -LiteralPath $csPath) -and ((Get-Content -LiteralPath $csPath -Raw) -match 'agents/claude-code/audit\.sh')) { Write-Output 'info agent audit hook: wired' }
+  else { Write-Output 'info agent audit hook: not wired (optional; see docs/12-release-audit.md)' }
 }
 if ($agCfgList.Count -gt 0) { Write-Output "info agents: $agCfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)" }
 $coPath = $null

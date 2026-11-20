@@ -18,5 +18,6 @@ Status: planning. Start at [docs/01-what-is-sdlc.md](docs/01-what-is-sdlc.md), t
 | [09-github-adapter](docs/09-github-adapter.md) | GitHub platform adapter |
 | [10-installer](docs/10-installer.md) | Install the kit into a project |
 | [11-agent-adapters](docs/11-agent-adapters.md) | Agent adapters and their honest controls |
+| [12-release-audit](docs/12-release-audit.md) | Signed releases, provenance, agent audit |
 | [adr/](docs/adr) | Decisions, one short file each |
 | [CONVENTIONS](docs/CONVENTIONS.md) | How we write and change things here |

@@ -90,6 +90,14 @@ git checkout -q -b main 2>/dev/null; blocked_cmd 'git push origin HEAD'; blocked
 git update-ref refs/remotes/origin/develop HEAD; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
 blocked_cmd 'git push origin develop'; allowed_cmd 'git push origin claude/develop-x'
 # ---- settings template
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); h=d["hooks"]["PreToolUse"]; assert {x["matcher"] for x in h}=={"Bash","Edit|Write|NotebookEdit"}; assert all(y["onFailure"]=="block" for x in h for y in x["hooks"]); assert any("push --force" in r for r in d["permissions"]["deny"])' "$S" 2>/dev/null && ok "settings.json: valid, both matchers, onFailure=block, deny rules" || bad "settings.json structure"
+python3 -c '
+import json,sys
+d=json.load(open(sys.argv[1])); h=d["hooks"]["PreToolUse"]
+guard=[x for x in h if x.get("matcher")]
+assert {x["matcher"] for x in guard}=={"Bash","Edit|Write|NotebookEdit"}
+assert all("guard.sh" in y["command"] and y["onFailure"]=="block" for x in guard for y in x["hooks"])
+audit=[x for x in h if not x.get("matcher")]
+assert len(audit)==1 and "audit.sh" in audit[0]["hooks"][0]["command"] and "onFailure" not in audit[0]["hooks"][0]
+assert any("push --force" in r for r in d["permissions"]["deny"])' "$S" 2>/dev/null && ok "settings.json: valid, guard on both matchers (onFailure=block), audit hook on all tools, deny rules" || bad "settings.json structure"
 grep -q '\.sdlc/agents/claude-code/guard.sh' "$S" && ok "settings.json points at installed guard" || bad "settings.json guard path"
 exit $fail
