@@ -67,6 +67,8 @@ for f in docs/adr/*.md; do [ "$(wc -l < "$f")" -le 25 ] || bad "ADR too long: $f
 ok "doc size"
 # 5 templates present
 for f in core/templates/AGENTS.md core/templates/CODEOWNERS core/templates/.github/PULL_REQUEST_TEMPLATE.md; do [ -f "$f" ] || bad "missing $f"; done; ok "templates"
+# 5b README: every relative link must resolve
+rl=0; for l in $(grep -o ']([^)]*)' README.md | sed 's/^](//; s/)$//' | grep -v -E '^(https?:|#)' | sed 's/#.*$//'); do [ -e "$l" ] || { bad "README links to missing path: $l"; rl=1; }; done; [ $rl -eq 0 ] && ok "README links resolve"
 # 6 agents cannot be code owners (no 'bot'/'agent' handles in template)
 grep -Eqi '@[a-z0-9_-]*(bot|agent)' core/templates/CODEOWNERS && bad "agent in CODEOWNERS" || ok "codeowners humans"
 # 7 agent harness: settings valid JSON, guard blocks bad calls, skills/agents present
