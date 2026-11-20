@@ -15,7 +15,7 @@ Windows: `powershell -File installer\sdlc.ps1 init --dry-run` (verified on Windo
 | `--license none` | Opt out of the LICENSE gate (recorded) |
 | `--force` / `--no-hooks` / `--platform none` | Restore modified kit files / skip hooks / skip adapter |
 
-Safety: refuses to write through symlinks; never overwrites your files; kit files you modified are kept and `check` flags them; existing `core.hooksPath` is respected (ADR 0007).
+Also installs `.sdlc/release/` (release, verify, audit report; docs/12) and a `allowed_signers` trust-anchor template (copied once). Safety: refuses to write through symlinks; never overwrites your files; kit files you modified are kept and `check` flags them; existing `core.hooksPath` is respected (ADR 0007).
 After init: review `.sdlc/adapters/github/apply.sh plan`, fill `AGENTS.md`, set `break_glass_users` and `agent_accounts`, commit `.sdlc/`.
 
 `check` is drift detection, not tamper-proofing: anyone who can edit the kit can edit `MANIFEST`. The real control is a code owner reviewing every `.sdlc/` change (CODEOWNERS must cover it) plus server-side rules. `check` runs gates only when kit files are intact; do not run it on an untrusted checkout. `--owners` accepts any `@name`; "humans only" is enforced only for accounts listed in `agent_accounts` (flow list `[a, b]`).

@@ -11,7 +11,7 @@
 | 4 ✅ | Agent adapters | Honest control contract (ADR 0008); Claude Code guard/settings/skills/reviewer (tested), Copilot/Cursor/Codex pointers (no client-side controls claimed) |
 | 5 ✅ | Installer | `sdlc.sh` verified (67 tests, 2 review passes); `sdlc.ps1` verified on Windows PowerShell 5.1 and PowerShell 7.6 (49 tests each) (ADR 0003, 0007): `init`, `check`, `--dry-run`, non-destructive, tamper detection |
 | 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR |
-| 7 | Release & audit | Signed artifacts, provenance (SLSA/Sigstore), agent action log, Scorecard in CI |
+| 7 ✅/⚠ | Release & audit | Native OpenSSH-signed releases, self-attested provenance, human-only by key custody, verify, agent audit hook + report (ADR 0009). Deferred: Sigstore/SLSA L3 (CI), Scorecard, log shipping |
 | 8 | Other platforms | GitLab/Azure DevOps adapters |
 
 Each phase closes only when the harness (`tests/run-all.sh`) passes.
@@ -26,6 +26,7 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 
 ## Open questions
 - Windows: `tools/get-opa.ps1` so `tests/run-all.sh` can run on Windows; test `sdlc.ps1` symlink refusal (needs Developer Mode).
+- Phase 7 deferred items: Sigstore/SLSA L3 builds and OpenSSF Scorecard (need CI/network; Scorecard output schema unverified), shipping the agent audit log to a central store, running release scripts on Windows.
 - Environments with required reviewers, strict CI scanners, live end-to-end test of the Claude guard in a real session, verify Cursor/Codex instruction formats when docs are reachable.
 - Strict mode in CI needs gitleaks/semgrep/osv-scanner/syft installed and pinned (verify-tool).
 - Break-glass: confirm follow-up window (3 working days) and who may be on the list.

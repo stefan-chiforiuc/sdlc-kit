@@ -26,6 +26,9 @@ done
 [ -f tests/installer.ps1 ] || { bad "tests/installer.ps1 missing"; par=1; }
 [ $par -eq 0 ] && ok "installer surface check (sh/ps1 share flags and tokens; substring match only)"
 sh tests/agent-claude.sh >/dev/null && ok "claude-code adapter tests" || bad "claude-code adapter tests"
+command -v ssh-keygen >/dev/null 2>&1 && ok "ssh-keygen available" || bad "ssh-keygen (OpenSSH) not found: release tests cannot run"
+sh tests/release.sh >/dev/null 2>&1 && ok "release tests" || bad "release tests"
+sh tests/audit.sh >/dev/null 2>&1 && ok "audit tests" || bad "audit tests"
 # agent adapter contract: every agent manifest declares every control with a valid status; enforced/partial need an existing test that names the control
 ac=0; cl=$(grep -- '- id:' core/policy/agent-controls.yml | awk '{print $3}')
 [ -n "$cl" ] || { bad "no controls in agent-controls.yml"; ac=1; }
@@ -47,7 +50,7 @@ done
 # dogfood: this repo's Claude guard is the adapter's guard (single source of truth)
 cmp -s adapters/agent/claude-code/guard.sh .claude/hooks/guard.sh && ok "repo guard == adapter guard" || bad "repo guard differs from adapters/agent/claude-code/guard.sh"
 # 2 shell syntax
-syn=0; for f in core/hooks/* core/gates/*.sh adapters/platform/*/*.sh adapters/agent/*/*.sh installer/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
+syn=0; for f in core/hooks/* core/gates/*.sh core/release/*.sh adapters/platform/*/*.sh adapters/agent/*/*.sh installer/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
 # 3 policy tests (must run; a missing OPA is a failure, not a skip)
 opa=${OPA:-$(command -v opa)}
 if [ -z "$opa" ]; then bad "opa not found (set OPA=...)"
@@ -64,6 +67,8 @@ for f in docs/adr/*.md; do [ "$(wc -l < "$f")" -le 25 ] || bad "ADR too long: $f
 ok "doc size"
 # 5 templates present
 for f in core/templates/AGENTS.md core/templates/CODEOWNERS core/templates/.github/PULL_REQUEST_TEMPLATE.md; do [ -f "$f" ] || bad "missing $f"; done; ok "templates"
+# 5b README: every relative link must resolve
+rl=0; for l in $(grep -o ']([^)]*)' README.md | sed 's/^](//; s/)$//' | grep -v -E '^(https?:|#)' | sed 's/#.*$//'); do [ -e "$l" ] || { bad "README links to missing path: $l"; rl=1; }; done; [ $rl -eq 0 ] && ok "README links resolve"
 # 6 agents cannot be code owners (no 'bot'/'agent' handles in template)
 grep -Eqi '@[a-z0-9_-]*(bot|agent)' core/templates/CODEOWNERS && bad "agent in CODEOWNERS" || ok "codeowners humans"
 # 7 agent harness: settings valid JSON, guard blocks bad calls, skills/agents present
