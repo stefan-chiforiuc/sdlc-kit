@@ -1,5 +1,5 @@
 # Windows tests for installer/sdlc.ps1 (mirrors tests/installer.sh). Run: powershell -File tests\installer.ps1
-# STATUS: verified on Windows 11, 2026-11-20: 49 checks pass under Windows PowerShell 5.1.26100 and PowerShell 7.6.10. Not covered here: symlink refusal (NoLink), guard.sh behaviour, exec bit (see tests/installer.sh).
+# STATUS: verified on Windows 11, 2026-11-20: 59 checks pass under Windows PowerShell 5.1.26100 and PowerShell 7.6.10. Not covered here: symlink refusal (NoLink), guard.sh and audit.sh behaviour, exec bit (see tests/installer.sh).
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $I = Join-Path $root 'installer\sdlc.ps1'
@@ -157,6 +157,32 @@ try {
   WriteText '.sdlc/config' (([IO.File]::ReadAllText((Join-Path (Get-Location) '.sdlc/config'))) -replace '(?m)^agent=.*$', 'agent=none')
   WriteText '.claude/settings.json' "{}`n"
   $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'does not wire') -and (Has $o 'although .sdlc/config agent= omits it')) 'agent=none in config does not skip the claude check'
+
+  # release tooling and audit hook are installed, tracked and reported (mirrors section 21; exec bit and running audit.sh are covered by tests/installer.sh)
+  NewTarget 't26' 'https://github.com/acme/app.git'
+  Sdlc init --owners '@a/b' --agent claude | Out-Null; Invoke-Git add -A | Out-Null
+  $man = Get-Content .sdlc/MANIFEST -Raw; $miss = $false
+  foreach ($f in '.sdlc/release/release.sh', '.sdlc/release/verify.sh', '.sdlc/release/audit-report.sh', '.sdlc/agents/claude-code/audit.sh') {
+    if (-not ((Test-Path $f) -and ($man -match ('(?m)^[0-9a-f]{64}  ' + [regex]::Escape($f) + '\s*$')))) { Bad "not installed+tracked: $f"; $miss = $true } }
+  Check (-not $miss) 'release scripts and audit hook installed, hash-tracked'
+  Check ((Test-Path .sdlc/release/allowed_signers) -and ($man -notmatch 'allowed_signers')) 'allowed_signers is user config (copied once, not hash-tracked)'
+  Check ((Get-Content .claude/settings.json -Raw) -match 'agents/claude-code/audit\.sh') 'settings template wires the audit hook'
+  $o = Sdlc check; Check (($script:rc -eq 0) -and (Has $o 'info release signers: 0 configured') -and (Has $o 'info agent audit hook: wired')) 'check reports signers and audit hook wiring (info)'
+  Add-Content .sdlc/release/allowed_signers 'alice@example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample'
+  $o = Sdlc init --owners '@a/b' --agent claude
+  Check ((Has $o 'KEEP   .sdlc/release/allowed_signers (your config)') -and ((Get-Content .sdlc/release/allowed_signers -Raw) -match 'alice')) 're-init keeps edited allowed_signers'
+  Invoke-Git add -A | Out-Null
+  $o = Sdlc check; Check (($script:rc -eq 0) -and (Has $o 'info release signers: 1 configured')) 'editing the trust anchor is surfaced, not a drift failure'
+  Add-Content .sdlc/release/release.sh '# x'
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'modified .sdlc/release/release.sh')) 'tampered release script detected'
+  Sdlc init --force --owners '@a/b' --agent claude | Out-Null; Invoke-Git add -A | Out-Null
+  New-Item -ItemType Directory -Force .sdlc/out | Out-Null; WriteText '.sdlc/out/agent-audit.jsonl' "{}`n"
+  Check (-not ((Invoke-Git status --short --untracked-files=all) -match 'agent-audit')) 'audit log is git-ignored'
+  $j = Get-Content .claude/settings.json -Raw | ConvertFrom-Json
+  $j.hooks.PreToolUse = @($j.hooks.PreToolUse | Where-Object { $_.matcher })
+  WriteText '.claude/settings.json' ($j | ConvertTo-Json -Depth 20)
+  Check ((@((Get-Content .claude/settings.json -Raw | ConvertFrom-Json).hooks.PreToolUse).Count -eq 2) -and ((Get-Content .claude/settings.json -Raw) -notmatch 'audit\.sh')) 'unwired-audit fixture keeps both guard matchers, drops audit hook'
+  $o = Sdlc check; Check (($script:rc -eq 0) -and (Has $o 'info agent audit hook: not wired')) 'audit hook is optional: unwired is reported but does not fail check'
 } finally {
   Set-Location $root
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

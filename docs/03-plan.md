@@ -9,7 +9,7 @@
 | 2 ✅ | Local-first gates | Native gate scripts (secrets, SAST, deps, license, SBOM), pre-push hook, CI outage policy (ADR 0005); CI only calls them |
 | 3 ✅ | GitHub adapter | `apply.sh plan/apply/check`: ruleset per profile, agent-no-admin and drift check, audit issues (ADR 0006). Environments with required reviewers: still open |
 | 4 ✅ | Agent adapters | Honest control contract (ADR 0008); Claude Code guard/settings/skills/reviewer (tested), Copilot/Cursor/Codex pointers (no client-side controls claimed) |
-| 5 ✅ | Installer | `sdlc.sh` verified (67 tests, 2 review passes); `sdlc.ps1` verified on Windows PowerShell 5.1 and PowerShell 7.6 (49 tests each) (ADR 0003, 0007): `init`, `check`, `--dry-run`, non-destructive, tamper detection |
+| 5 ✅ | Installer | `sdlc.sh` verified (67 tests, 2 review passes); `sdlc.ps1` verified on Windows PowerShell 5.1 and PowerShell 7.6 (59 tests each) (ADR 0003, 0007): `init`, `check`, `--dry-run`, non-destructive, tamper detection |
 | 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR |
 | 7 ✅/⚠ | Release & audit | Native OpenSSH-signed releases, self-attested provenance, human-only by key custody, verify, agent audit hook + report (ADR 0009). Deferred: Sigstore/SLSA L3 (CI), Scorecard, log shipping |
 | 8 | Other platforms | GitLab/Azure DevOps adapters |

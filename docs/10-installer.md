@@ -20,5 +20,5 @@ After init: review `.sdlc/adapters/github/apply.sh plan`, fill `AGENTS.md`, set 
 
 `check` is drift detection, not tamper-proofing: anyone who can edit the kit can edit `MANIFEST`. The real control is a code owner reviewing every `.sdlc/` change (CODEOWNERS must cover it) plus server-side rules. `check` runs gates only when kit files are intact; do not run it on an untrusted checkout. `--owners` accepts any `@name`; "humans only" is enforced only for accounts listed in `agent_accounts` (flow list `[a, b]`).
 
-Windows status: `tests/installer.ps1` passes (49 checks) on Windows 11 under Windows PowerShell 5.1 and PowerShell 7.6 (2026-11-20); it runs `sdlc.ps1` under whichever engine runs the test. Symlink refusal is not tested on Windows. Scripts need `git add --chmod=+x` for Linux users (init prints it).
+Windows status: `tests/installer.ps1` passes (59 checks, incl. release-tooling and audit-hook install) on Windows 11 under Windows PowerShell 5.1 and PowerShell 7.6 (2026-11-20); it runs `sdlc.ps1` under whichever engine runs the test. Symlink refusal is not tested on Windows. Scripts need `git add --chmod=+x` for Linux users (init prints it).
 Do not pipe a download into a shell; clone the kit at a tag and run the script (our sast gate forbids it).
