@@ -1,17 +1,20 @@
 # Windows tests for installer/sdlc.ps1 (mirrors tests/installer.sh). Run: powershell -File tests\installer.ps1
-# STATUS: verified on Windows PowerShell 5.1 (Windows 11, 2026-11-20): 49 checks pass. Not covered here: symlink refusal (NoLink), guard.sh behaviour, exec bit (see tests/installer.sh).
+# STATUS: verified on Windows 11, 2026-11-20: 49 checks pass under Windows PowerShell 5.1.26100 and PowerShell 7.6.10. Not covered here: symlink refusal (NoLink), guard.sh behaviour, exec bit (see tests/installer.sh).
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $I = Join-Path $root 'installer\sdlc.ps1'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("sdlc-test-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 $script:failed = $false
+# run sdlc.ps1 under the same engine as this test (powershell 5.1 or pwsh 7), so each run verifies that engine
+$ps = (Get-Process -Id $PID).Path
+Write-Output "info engine: $ps (PowerShell $($PSVersionTable.PSVersion))"
 function Ok($m) { Write-Output "ok   $m" }
 function Bad($m) { Write-Output "FAIL $m"; $script:failed = $true }
 function Check($cond, $m) { if ($cond) { Ok $m } else { Bad $m } }
 function Invoke-Git { $p = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & git.exe @args 2>$null } finally { $ErrorActionPreference = $p } }
 function Sdlc { $p = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  try { $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $I @args 2>&1 | Out-String; $script:rc = $LASTEXITCODE; return $o } finally { $ErrorActionPreference = $p } }
+  try { $o = & $ps -NoProfile -ExecutionPolicy Bypass -File $I @args 2>&1 | Out-String; $script:rc = $LASTEXITCODE; return $o } finally { $ErrorActionPreference = $p } }
 function NewTarget($name, $remote) {
   $d = Join-Path $tmp $name; New-Item -ItemType Directory -Path $d | Out-Null; Set-Location $d
   Invoke-Git init -q . | Out-Null; Invoke-Git config user.email t@t | Out-Null; Invoke-Git config user.name t | Out-Null
