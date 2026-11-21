@@ -23,7 +23,7 @@ Checks: signature by an allowed signer who is not an agent account, every hash, 
 
 ## Audit
 - `sh .sdlc/release/audit-report.sh [--range A..B] [--since YYYY-MM-DD]`: agent-assisted commits (Co-Authored-By trailers; `SDLC_AGENT_TRAILERS` regex) and a summary of the local agent log.
-- Optional Claude Code hook `audit.sh` (settings template wires it): one JSON line per tool-call attempt in `.sdlc/out/agent-audit.jsonl` (git-ignored, 0600), common secret patterns redacted (assignments with token/secret/pass/key/auth names, URL credentials, `-u user:pass`, Bearer/Basic, AWS/GitHub/Slack keys, 32+ char strings; not exhaustive), ASCII-only, truncated. Records attempts, not whether the guard blocked them.
+- Optional Claude Code hook `audit.sh` (settings template wires it): one JSON line per tool-call attempt (with the subagent name as `agent`; the report counts calls per agent) in `.sdlc/out/agent-audit.jsonl` (git-ignored, 0600), common secret patterns redacted (assignments with token/secret/pass/key/auth names, URL credentials, `-u user:pass`, Bearer/Basic, AWS/GitHub/Slack keys, 32+ char strings; not exhaustive), ASCII-only, truncated. Records attempts, not whether the guard blocked them.
 - Limits: trailers are self-reported; the log is a local file (ship it to a central store for real audit); no tamper-proofing.
 
 ## Deferred

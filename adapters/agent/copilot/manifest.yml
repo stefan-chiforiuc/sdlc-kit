@@ -12,5 +12,6 @@ controls:
   - no-platform-admin: unsupported
   - protect-sdlc-config: unsupported
   - ask-sensitive-paths: unsupported
+  - team-spawn-rules: unsupported
 limits:
   - instructions shape behavior but do not enforce it; rely on rulesets, required reviews and CODEOWNERS (docs/09-github-adapter.md)

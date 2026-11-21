@@ -12,3 +12,4 @@ controls:
   - id: no-platform-admin        # agent cannot apply rulesets or change admin settings
   - id: protect-sdlc-config      # agent cannot edit .sdlc/, its own guard, settings or git hooks
   - id: ask-sensitive-paths      # a human is prompted before CODEOWNERS/.github/AGENTS.md changes
+  - id: team-spawn-rules         # team roles start only the roles they may consult; only the orchestrator starts writing roles (ADR 0011)

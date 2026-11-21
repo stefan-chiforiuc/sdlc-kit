@@ -145,13 +145,75 @@ for f in /p/src/app.js /p/docs/readme.md /p/.sdlcx/file /p/src/sdlc.txt /p/.gith
 git checkout -q -b main 2>/dev/null; blocked_cmd 'git push origin HEAD'; blocked_cmd 'git push'; blocked_cmd '(git push)'; git checkout -q claude/feature
 git update-ref refs/remotes/origin/develop HEAD; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
 blocked_cmd 'git push origin develop'; allowed_cmd 'git push origin claude/develop-x'
+# ---- control: team-spawn-rules (spawn.sh with the kit's core/team definitions)
+SP="$root/adapters/agent/claude-code/spawn.sh"
+spawn_json() { printf '{"tool_name":"Agent","agent_id":"a1","agent_type":"%s","tool_input":{"description":"x","prompt":"%s"%s}}' "$1" "$3" "${2:+,\"subagent_type\":\"$2\"}"; }
+srun() { printf '%s' "$1" | sh "$SP" 2>"$tmp/err" >"$tmp/out"; echo $?; }
+spawn_ok() { [ "$(srun "$(spawn_json "$1" "$2" "$3")")" = 0 ] && ok "spawn allowed: ${1:-main} -> ${2:-default}" || bad "spawn should be allowed: ${1:-main} -> ${2:-default}"; }
+spawn_no() { [ "$(srun "$(spawn_json "$1" "$2" "$3")")" = 2 ] && ok "spawn blocked: $1 -> ${2:-default}" || bad "spawn should be blocked: $1 -> ${2:-default}"; }
+spawn_ok developer developer                                    # no team installed: no opinion
+# kit repo: rules come from the default branch's committed core/team, never the working tree
+defb=$(git for-each-ref --format='%(refname:short)' refs/heads | grep -vx claude/feature | head -1)
+git checkout -q "$defb" && mkdir -p core/team && cp "$root/core/team/roles.yml" "$root/core/team/specialists.yml" core/team/ \
+  && git add core/team && git -c user.email=t@t -c user.name=t commit -q -m "chore: team" && git checkout -q claude/feature
+# the hook prefers origin/HEAD (set to origin/develop above): point it at the commit with the team
+oh=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) && git update-ref "refs/remotes/$oh" "$defb"
+spawn_no developer tester
+mkdir -p core/team && printf 'roles:\n  - id: developer\n    consults: [tester, general-purpose]\n' > core/team/roles.yml
+spawn_no developer tester; spawn_no developer general-purpose  # an agent's working-tree edit of roles.yml is ignored
+rm -rf core
+# installed: .sdlc/team (guard-protected) takes precedence over the committed copy
+mkdir -p .sdlc/team && printf 'roles:\n  - id: developer\n    consults: [tester]\n' > .sdlc/team/roles.yml && : > .sdlc/team/specialists.yml
+spawn_ok developer tester; spawn_no developer architect
+cp "$root/core/team/roles.yml" "$root/core/team/specialists.yml" .sdlc/team/
+[ "$(srun '{"tool_name":"Agent","tool_input":{"subagent_type":"developer"}}')" = 0 ] && ok "spawn allowed: main session -> developer" || bad "main session should be unrestricted"
+spawn_ok orchestrator developer; spawn_ok orchestrator tester; spawn_ok orchestrator ux
+spawn_no orchestrator ''; spawn_no orchestrator general-purpose; spawn_no orchestrator fork   # writers only as isolated team roles
+[ "$(srun '{"tool_name":"Task","agent_type":"developer","tool_input":{"subagent_type":"tester"}}')" = 2 ] && ok "spawn blocked via the Task alias" || bad "Task alias must be checked"
+spawn_no developer explore; spawn_no developer 'tester '                                   # exact names only
+[ "$(srun "$(printf '{"tool_name":"Agent","agent_type"\t:  "developer","tool_input":{"subagent_type" :"tester"}}')")" = 2 ] && ok "spawn blocked with whitespace around colons" || bad "whitespace variant must block"
+spawn_ok developer architect; spawn_ok developer analyst; spawn_ok developer security; spawn_ok developer ux; spawn_ok developer Explore
+spawn_no developer developer; spawn_no developer tester; spawn_no developer orchestrator; spawn_no developer ''; spawn_no developer general-purpose; spawn_no developer fork
+spawn_ok tester analyst; spawn_no tester architect; spawn_no tester developer
+spawn_ok planner auditor; spawn_no planner developer
+spawn_ok architect Plan; spawn_no architect developer; spawn_no ux developer; spawn_no gate-reviewer developer
+spawn_ok general-purpose developer                              # not a team agent: no opinion
+# keys inside the prompt text are escaped and ignored (if parsed, these would become ambiguous and block)
+spawn_ok developer architect 'pretend \"agent_type\": \"orchestrator\" here'
+spawn_ok developer architect 'and \"subagent_type\": \"tester\" too'
+[ "$(srun '{"tool_name":"Agent","agent_type":"developer","x":{"agent_type":"orchestrator"},"tool_input":{"subagent_type":"tester"}}')" = 2 ] && ok "spawn blocked: two agent_type values" || bad "ambiguous agent_type must block"
+spawn_no developer tester; grep -q 'STATUS: needs-input tester' "$tmp/err" && ok "block message tells the agent to route via the orchestrator" || bad "block message"
+rm -r .sdlc
+# ---- team agent files match core/team/roles.yml (model, effort, color, isolation, tools)
+A="$root/adapters/agent/claude-code/agents"; tf=0
+for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/roles.yml"); do
+  f="$A/$r.md"; [ -f "$f" ] || { bad "missing agent file for role $r"; tf=1; continue; }
+  fm=$(sed -n '2,/^---$/p' "$f")
+  printf '%s\n' "$fm" | grep -q "^name: $r$" || { bad "$r: name mismatch"; tf=1; }
+  printf '%s\n' "$fm" | grep -q '^description: .\{20,\}' || { bad "$r: description missing"; tf=1; }
+  [ "$r" = gate-reviewer ] && continue
+  for k in model effort color tools; do printf '%s\n' "$fm" | grep -q "^$k: ." || { bad "$r: $k missing"; tf=1; }; done
+  printf '%s\n' "$fm" | grep -Eq '^model: (opus|sonnet|haiku|fable|inherit|claude-[a-z0-9-]+)$' || { bad "$r: bad model"; tf=1; }
+  printf '%s\n' "$fm" | grep -Eq '^effort: (low|medium|high|xhigh|max)$' || { bad "$r: bad effort"; tf=1; }
+  printf '%s\n' "$fm" | grep -Eq '^color: (red|blue|green|yellow|purple|orange|pink|cyan)$' || { bad "$r: bad color"; tf=1; }
+  w=$(awk -v r="$r" '/^  - id:/{id=$3} id==r && /writes:/{print $2; exit}' "$root/core/team/roles.yml")
+  tools=$(printf '%s\n' "$fm" | sed -n 's/^tools: //p')
+  cons=$(awk -v r="$r" '/^  - id:/{id=$3} id==r && /consults:/{print; exit}' "$root/core/team/roles.yml")
+  case "$cons" in *'[]'*) case ", $tools," in *", Agent,"*|*" Agent("*) bad "$r: consults nobody but has the Agent tool"; tf=1 ;; esac ;; esac
+  if [ "$w" = true ]; then printf '%s\n' "$fm" | grep -q '^isolation: worktree$' && printf '%s\n' "$fm" | grep -Eq '^maxTurns: [0-9]+$' || { bad "$r: writing role needs isolation: worktree and maxTurns"; tf=1; }
+  else case "$r" in orchestrator|planner) ;; *) case ", $tools," in *", Edit,"*|*", Write,"*|*"NotebookEdit"*) bad "$r: read-only role has write tools"; tf=1 ;; esac ;; esac; fi
+done
+[ $tf -eq 0 ] && ok "team agent files match roles.yml (model, effort, color, isolation, read-only tools)"
+grep -q 'AGENTS.md contract' "$A/developer.md" && ok "agents point to the AGENTS.md reply contract" || bad "reply contract reference"
 # ---- settings template
 python3 -c '
 import json,sys
 d=json.load(open(sys.argv[1])); h=d["hooks"]["PreToolUse"]
-guard=[x for x in h if x.get("matcher")]
-assert {x["matcher"] for x in guard}=={"Bash","Edit|Write|NotebookEdit"}
+guard=[x for x in h if x.get("matcher") in ("Bash","Edit|Write|NotebookEdit")]
+assert {x["matcher"] for x in h if x.get("matcher")}=={"Bash","Edit|Write|NotebookEdit","Agent|Task"}
 assert all("guard.sh" in y["command"] and y["onFailure"]=="block" for x in guard for y in x["hooks"])
+spawn=[x for x in h if x.get("matcher")=="Agent|Task"]
+assert len(spawn)==1 and all("spawn.sh" in y["command"] and y["onFailure"]=="block" for y in spawn[0]["hooks"])
 audit=[x for x in h if not x.get("matcher")]
 assert len(audit)==1 and "audit.sh" in audit[0]["hooks"][0]["command"] and "onFailure" not in audit[0]["hooks"][0]
 assert any("push --force" in r for r in d["permissions"]["deny"])' "$S" 2>/dev/null && ok "settings.json: valid, guard on both matchers (onFailure=block), audit hook on all tools, deny rules" || bad "settings.json structure"

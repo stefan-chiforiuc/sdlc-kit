@@ -182,7 +182,8 @@ try {
   $j = Get-Content .claude/settings.json -Raw | ConvertFrom-Json
   $j.hooks.PreToolUse = @($j.hooks.PreToolUse | Where-Object { $_.matcher })
   WriteText '.claude/settings.json' ($j | ConvertTo-Json -Depth 20)
-  Check ((@((Get-Content .claude/settings.json -Raw | ConvertFrom-Json).hooks.PreToolUse).Count -eq 2) -and ((Get-Content .claude/settings.json -Raw) -notmatch 'audit\.sh')) 'unwired-audit fixture keeps both guard matchers, drops audit hook'
+  $m = @((Get-Content .claude/settings.json -Raw | ConvertFrom-Json).hooks.PreToolUse | ForEach-Object { $_.matcher }) | Sort-Object
+  Check ((($m -join ',') -eq 'Agent|Task,Bash,Edit|Write|NotebookEdit') -and ((Get-Content .claude/settings.json -Raw) -notmatch 'audit\.sh')) 'unwired-audit fixture keeps the guard and spawn matchers, drops audit hook'
   $o = Sdlc check; Check (($script:rc -eq 0) -and (Has $o 'info agent audit hook: not wired')) 'audit hook is optional: unwired is reported but does not fail check'
 } finally {
   Set-Location $root

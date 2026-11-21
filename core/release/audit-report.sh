@@ -43,6 +43,10 @@ if [ -f "$log" ] && [ ! -L "$log" ]; then
   echo "  sessions: $(sed -n 's/.*"session":"\([^"]*\)".*/\1/p' "$log" | sort -u | grep -c .)"
   echo "  by tool:"
   sed -n 's/.*"tool":"\([^"]*\)".*/\1/p' "$log" | sort | uniq -c | sort -rn | head -10 | awk '{ printf "    %-8s %s\n", $1, $2 }'
+  # per agent (subagent name; "main" = main session or lines from before the agent field existed): budget actuals, docs/14
+  echo "  by agent:"
+  awk '{ a = "main"; if (match($0, /"agent":"[^"]*"/)) { a = substr($0, RSTART + 9, RLENGTH - 10); if (a == "") a = "main" } c[a]++ }
+       END { for (k in c) printf "    %-8s %s\n", c[k], k }' "$log" | sort -rn
   echo "note: the log records attempts (not guard decisions) and is a local file; ship it centrally for real audit."
 else
   echo "no local agent audit log ($log): hook not wired or no agent activity here."

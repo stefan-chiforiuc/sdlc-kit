@@ -12,5 +12,6 @@ controls:
   - no-platform-admin: unsupported
   - protect-sdlc-config: unsupported
   - ask-sensitive-paths: unsupported
+  - team-spawn-rules: unsupported
 limits:
   - any agent that reads AGENTS.md gets the rules as instructions only; enforcement is server-side

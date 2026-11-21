@@ -162,7 +162,7 @@ printf '{"disableAllHooks": true}\n' > .claude/settings.local.json; o=$(out chec
 rm .claude/settings.local.json
 printf 'no pointer here\n' > .github/copilot-instructions.md; o=$(out check); [ $? -ne 0 ] && has "$o" "copilot: .github/copilot-instructions.md missing or does not mention" && ok "copilot file without AGENTS.md pointer fails" || bad "copilot pointer check"
 newtarget t23 https://github.com/acme/app.git; mkdir -p .claude; printf '{"permissions":{}}\n' > .claude/settings.json; git add -A; git commit -qm "chore: own settings"
-o=$(out init --owners @a/b --agent claude); [ "$(cat .claude/settings.json)" = '{"permissions":{}}' ] && has "$o" "wire the Claude guard" && ok "existing .claude/settings.json kept, wiring TODO shown" || bad "existing settings kept"
+o=$(out init --owners @a/b --agent claude); [ "$(cat .claude/settings.json)" = '{"permissions":{}}' ] && has "$o" "wire the Claude guard" && has "$o" "wire the team spawn hook" && ok "existing .claude/settings.json kept, wiring TODOs shown" || bad "existing settings kept"
 git add -A; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "check fails until guard is wired" || bad "check fails until guard is wired"
 cp .sdlc/agents/claude-code/settings.json .claude/settings.json; git add -A; o=$(out check); [ $? -eq 0 ] && ok "check passes once guard is wired" || bad "check passes once guard is wired"
 o=$(out init --agent claude,foo 2>&1); [ $? -ne 0 ] && ok "mixed valid/invalid agent list rejected" || bad "mixed agent list rejected"
@@ -180,6 +180,17 @@ print(json.dumps(d,indent=2))' "$tmp/settings.good" > .claude/settings.json
 [ "$(grep -c 'agents/claude-code/guard\.sh' .claude/settings.json)" -eq 1 ] && grep -q '"matcher": "Bash"' .claude/settings.json && ok "single-matcher fixture has only the Bash guard entry" || bad "single-matcher fixture invalid (python3 missing?)"
 o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "single matcher (no Edit|Write) fails" || bad "single matcher fails"
 cp "$tmp/settings.good" .claude/settings.json; o=$(out check); [ $? -eq 0 ] && ok "template wiring passes" || bad "template wiring passes"
+# 20b team spawn hook: installed with the guard; check requires its wiring once an agent team is installed (docs/13)
+[ -x .sdlc/agents/claude-code/spawn.sh ] && grep -q '"Agent|Task"' .claude/settings.json && ok "spawn hook installed and wired by the template" || bad "spawn hook installed and wired"
+o=$(out check); has "$o" "team spawn hook" && bad "spawn check must stay silent without a team" || ok "no team installed: spawn wiring not required"
+mkdir -p .sdlc/team && printf 'roles:\n  - id: developer\n    consults: []\n' > .sdlc/team/roles.yml
+o=$(out check); has "$o" "claude: team spawn hook wired" && ok "team installed: check verifies the spawn hook" || bad "spawn hook check ($o)"
+python3 -c '
+import json,sys
+d=json.load(open(sys.argv[1])); d["hooks"]["PreToolUse"]=[e for e in d["hooks"]["PreToolUse"] if e.get("matcher")!="Agent|Task"]
+print(json.dumps(d,indent=2))' "$tmp/settings.good" > .claude/settings.json
+o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire .sdlc/agents/claude-code/spawn.sh" && ok "team installed without the spawn hook fails check" || bad "missing spawn hook must fail ($o)"
+rm -r .sdlc/team; cp "$tmp/settings.good" .claude/settings.json
 printf '{"disableAllHooks": "true"}\n' > .claude/settings.local.json; o=$(out check); [ $? -ne 0 ] && has "$o" "hooks disabled" && ok "disableAllHooks string form detected" || bad "disableAllHooks string form"
 rm .claude/settings.local.json
 # changing agent= in config must not switch the claude check off

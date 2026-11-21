@@ -11,6 +11,9 @@ in=$(cat)
   mkdir -p "$dir" || exit 0
   tool=$(printf '%s' "$in" | sed -nE 's/.*"tool_name" *: *"([A-Za-z0-9_:.-]*)".*/\1/p' | head -1)
   sid=$(printf '%s' "$in" | sed -nE 's/.*"session_id" *: *"([A-Za-z0-9_-]*)".*/\1/p' | head -1)
+  # agent: subagent name (hook field agent_type; empty for the main session), for per-agent budget actuals (docs/14)
+  agt=$(printf '%s' "$in" | grep -oE '(^|[^\\])"agent_type" *: *"[A-Za-z0-9_:.-]*"' | sed -E 's/.*: *"([^"]*)"/\1/' | sort -u)
+  [ "$(printf '%s\n' "$agt" | grep -c .)" -le 1 ] || agt="?"   # several values: unknown, never a guess
   sum=$(printf '%s' "$in" | sed -nE 's/.*"command" *: *"(([^"\\]|\\.)*)".*/\1/p' | head -1)
   [ -n "$sum" ] || sum=$(printf '%s' "$in" | sed -nE 's/.*"file_path" *: *"(([^"\\]|\\.)*)".*/\1/p' | head -1)
   [ -n "$sum" ] || sum=$(printf '%s' "$in" | sed -nE 's/.*"notebook_path" *: *"(([^"\\]|\\.)*)".*/\1/p' | head -1)
@@ -20,6 +23,6 @@ in=$(cat)
   sum=$(printf '%s' "$sum" | sed 's/\\"/"/g; s/\\\\/\\/g' | tr -d '\000-\037' | LC_ALL=C tr -c '\040-\176' '?' \
     | sed -E "s/AKIA[0-9A-Z]{16}/[REDACTED]/g; s/-----BEGIN[^-]{0,40}PRIVATE KEY-----/[REDACTED]/g; s/gh[pousr]_[A-Za-z0-9]{20,}/[REDACTED]/g; s/xox[baprs]-[A-Za-z0-9-]{10,}/[REDACTED]/g; s/([Bb]earer|[Bb]asic)[ ]+[^ ]+/\\1 [REDACTED]/g; s/([A-Za-z0-9_.-]*$kw[A-Za-z0-9_.-]*)(=|: ?)[^ ]+/\\1\\3[REDACTED]/g; s#(://[^/:@ ]+):[^@ /]+@#\\1:[REDACTED]@#g; s/(-u[ =]?)[^ :]+:[^ ]+/\\1[REDACTED]/g; s#[A-Za-z0-9+/=_-]{32,}#[REDACTED]#g" \
     | cut -c1-160 | sed 's/\\/\\\\/g; s/"/\\"/g')
-  printf '{"ts":"%s","tool":"%s","session":"%s","summary":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$tool" "$sid" "$sum" >> "$dir/agent-audit.jsonl"
+  printf '{"ts":"%s","tool":"%s","session":"%s","agent":"%s","summary":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$tool" "$sid" "$agt" "$sum" >> "$dir/agent-audit.jsonl"
 } 2>/dev/null
 exit 0

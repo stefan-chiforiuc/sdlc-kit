@@ -185,12 +185,15 @@ if ($cmd -eq 'init') {
   if ($agentList -contains 'claude') {
     $ak = Join-Path $kit 'adapters/agent/claude-code'
     Put 'managed' (Join-Path $ak 'guard.sh') '.sdlc/agents/claude-code/guard.sh'
+    Put 'managed' (Join-Path $ak 'spawn.sh') '.sdlc/agents/claude-code/spawn.sh'
     Put 'managed' (Join-Path $ak 'audit.sh') '.sdlc/agents/claude-code/audit.sh'
     Put 'managed' (Join-Path $ak 'settings.json') '.sdlc/agents/claude-code/settings.json'
     Put 'managed' (Join-Path $ak 'manifest.yml') '.sdlc/agents/claude-code/manifest.yml'
     Put 'root' (Join-Path $ak 'CLAUDE.md') 'CLAUDE.md'
     if ((Test-Path -LiteralPath (TPath '.claude/settings.json')) -and ((Get-Content -LiteralPath (TPath '.claude/settings.json') -Raw) -notmatch 'agents/claude-code/guard\.sh')) {
       $script:todo += 'wire the Claude guard: merge hooks + deny rules from .sdlc/agents/claude-code/settings.json into .claude/settings.json (check fails until you do)' }
+    if ((Test-Path -LiteralPath (TPath '.claude/settings.json')) -and ((Get-Content -LiteralPath (TPath '.claude/settings.json') -Raw) -notmatch 'agents/claude-code/spawn\.sh')) {
+      $script:todo += 'wire the team spawn hook: merge the Agent|Task hook from .sdlc/agents/claude-code/settings.json into .claude/settings.json (check requires it once an agent team is installed)' }
     Put 'root' (Join-Path $ak 'settings.json') '.claude/settings.json'
     Put 'root' (Join-Path $ak 'skills/pr-ready/SKILL.md') '.claude/skills/pr-ready/SKILL.md'
     Put 'root' (Join-Path $ak 'skills/verify-tool/SKILL.md') '.claude/skills/verify-tool/SKILL.md'
@@ -265,20 +268,26 @@ if ($agCfgList -contains 'claude') {
   if (Test-Path -LiteralPath $cs) {
     try {
       $j = Get-Content -LiteralPath $cs -Raw | ConvertFrom-Json
-      $okBash = $false; $okEdit = $false
+      $okBash = $false; $okEdit = $false; $okSpawn = $false
       foreach ($e in @($j.hooks.PreToolUse)) {
         foreach ($h in @($e.hooks)) {
           if (([string]$h.command -match 'agents/claude-code/guard\.sh') -and ($h.onFailure -eq 'block')) {
             if ($e.matcher -eq 'Bash') { $okBash = $true }
             if ([string]$e.matcher -like 'Edit|Write|NotebookEdit*') { $okEdit = $true }
           }
+          if (([string]$h.command -match 'agents/claude-code/spawn\.sh') -and ($h.onFailure -eq 'block') -and ($e.matcher -eq 'Agent|Task')) { $okSpawn = $true }
         }
       }
       $wired = ($okBash -and $okEdit)
-    } catch { $wired = $false }
+    } catch { $wired = $false; $okSpawn = $false }
   }
   if ($wired) { Ok 'claude: guard hook wired (Bash + Edit|Write, onFailure=block)' }
   else { Bad 'claude: .claude/settings.json does not wire .sdlc/agents/claude-code/guard.sh for Bash and Edit|Write (merge from .sdlc/agents/claude-code/settings.json)' }
+  # the team spawn hook matters only once an agent team is installed (docs/13)
+  if (Test-Path -LiteralPath (TPath '.sdlc/team/roles.yml')) {
+    if ($okSpawn) { Ok 'claude: team spawn hook wired (Agent|Task, onFailure=block)' }
+    else { Bad 'claude: agent team installed but .claude/settings.json does not wire .sdlc/agents/claude-code/spawn.sh for Agent|Task (merge from .sdlc/agents/claude-code/settings.json)' }
+  }
   if ((Test-Path -LiteralPath (TPath 'CLAUDE.md')) -and ((Get-Content -LiteralPath (TPath 'CLAUDE.md') -Raw) -match '@AGENTS\.md')) { Ok 'claude: CLAUDE.md imports AGENTS.md' } else { Bad 'claude: CLAUDE.md must import @AGENTS.md' }
   foreach ($sf in (Get-ChildItem -LiteralPath (TPath '.claude') -Filter 'settings*.json' -File -ErrorAction SilentlyContinue)) {
     if ((Get-Content -LiteralPath $sf.FullName -Raw) -match '(?i)"disableAllHooks"\s*:\s*"?true') { Bad "claude: hooks disabled in $($sf.Name)" }
