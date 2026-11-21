@@ -13,6 +13,7 @@
 | 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR |
 | 7 ✅/⚠ | Release & audit | Native OpenSSH-signed releases, self-attested provenance, human-only by key custody, verify, agent audit hook + report (ADR 0009). Deferred: Sigstore/SLSA L3 (CI), Scorecard, log shipping |
 | 8 | Other platforms | GitLab/Azure DevOps adapters |
+| 9 | Agent team | Front desk + orchestrator, roles/lanes/specialists in `core/team/`, graph (consult, blackboard), budgets (ADR 0011). PRs: core, Claude Code roster + spawn hook, specialists, installer |
 
 Each phase closes only when the harness (`tests/run-all.sh`) passes.
 

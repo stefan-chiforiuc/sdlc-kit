@@ -63,6 +63,8 @@ Start with [what is the SDLC](docs/01-what-is-sdlc.md) and [principles](docs/02-
 | [10-installer](docs/10-installer.md) | Installer options and safety |
 | [11-agent-adapters](docs/11-agent-adapters.md) | Agent controls and known gaps |
 | [12-release-audit](docs/12-release-audit.md) | Signed releases, provenance, audit |
+| [13-agent-team](docs/13-agent-team.md) | Front desk, orchestrator, roles, graph |
+| [14-agent-lanes](docs/14-agent-lanes.md) | Lanes, Ready/Done, budgets, re-routing |
 | [07-self-review](docs/07-self-review.md), [adr/](docs/adr) | Audit of our own work; decisions |
 
 ## Working on the kit
