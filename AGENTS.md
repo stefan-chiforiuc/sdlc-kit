@@ -23,7 +23,7 @@ Rules for any AI agent working in this repository. Humans follow the same proces
 
 ## Project facts
 - Test everything: `OPA=<path> sh tests/run-all.sh` (get OPA: `sh tools/get-opa.sh`). Must print `HARNESS PASS`.
-- Sensitive paths: `core/policy/`, `.claude/`, `.github/`, `tests/`.
+- Sensitive paths: `core/policy/`, `core/team/`, `.claude/`, `.github/`, `tests/`.
 - Docs: `docs/`, one topic per file, <= 80 lines; decisions in `docs/adr/` (<= 25 lines).
 - Never fake a result: if a tool could not run, say so in the doc and the commit.
 - Do not open a PR without an explicit user request.

@@ -132,12 +132,15 @@ if [ "$cmd" = init ]; then
   if has_agent claude; then
     ak="$kit/adapters/agent/claude-code"
     put managed "$ak/guard.sh" ".sdlc/agents/claude-code/guard.sh" x
+    put managed "$ak/spawn.sh" ".sdlc/agents/claude-code/spawn.sh" x
     put managed "$ak/audit.sh" ".sdlc/agents/claude-code/audit.sh" x
     put managed "$ak/settings.json" ".sdlc/agents/claude-code/settings.json"
     put managed "$ak/manifest.yml" ".sdlc/agents/claude-code/manifest.yml"
     put root "$ak/CLAUDE.md" "CLAUDE.md"
     if [ -e "$target/.claude/settings.json" ] && ! grep -q 'agents/claude-code/guard.sh' "$target/.claude/settings.json"; then
       add_todo "wire the Claude guard: merge hooks + deny rules from .sdlc/agents/claude-code/settings.json into .claude/settings.json (check fails until you do)"; fi
+    if [ -e "$target/.claude/settings.json" ] && ! grep -q 'agents/claude-code/spawn.sh' "$target/.claude/settings.json"; then
+      add_todo "wire the team spawn hook: merge the Agent|Task hook from .sdlc/agents/claude-code/settings.json into .claude/settings.json (check requires it once an agent team is installed)"; fi
     put root "$ak/settings.json" ".claude/settings.json"
     put root "$ak/skills/pr-ready/SKILL.md" ".claude/skills/pr-ready/SKILL.md"
     put root "$ak/skills/verify-tool/SKILL.md" ".claude/skills/verify-tool/SKILL.md"
@@ -195,6 +198,11 @@ if [ "$cmd" = check ]; then
     if [ -f "$cs" ] && [ "$(grep -c 'agents/claude-code/guard\.sh' "$cs")" -ge 2 ] && [ "$(grep -Ec '"onFailure"[[:space:]]*:[[:space:]]*"block"' "$cs")" -ge 2 ] && ! grep -Eq '"onFailure"[[:space:]]*:[[:space:]]*"(continue|ignore|warn)"' "$cs" \
        && grep -Eq '"matcher"[[:space:]]*:[[:space:]]*"Bash"' "$cs" && grep -Eq '"matcher"[[:space:]]*:[[:space:]]*"Edit\|Write\|NotebookEdit' "$cs"; then ok "claude: guard hook wired (Bash + Edit|Write, onFailure=block)"
     else bad "claude: .claude/settings.json does not wire .sdlc/agents/claude-code/guard.sh for Bash and Edit|Write (merge from .sdlc/agents/claude-code/settings.json)"; fi
+    # the team spawn hook matters only once an agent team is installed (docs/13)
+    if [ -f "$target/.sdlc/team/roles.yml" ]; then
+      if [ -f "$cs" ] && grep -q 'agents/claude-code/spawn\.sh' "$cs" && grep -Eq '"matcher"[[:space:]]*:[[:space:]]*"Agent\|Task"' "$cs" && [ "$(grep -Ec '"onFailure"[[:space:]]*:[[:space:]]*"block"' "$cs")" -ge 3 ]; then ok "claude: team spawn hook wired (Agent|Task, onFailure=block)"
+      else bad "claude: agent team installed but .claude/settings.json does not wire .sdlc/agents/claude-code/spawn.sh for Agent|Task (merge from .sdlc/agents/claude-code/settings.json)"; fi
+    fi
     grep -qs '@AGENTS.md' "$target/CLAUDE.md" && ok "claude: CLAUDE.md imports AGENTS.md" || bad "claude: CLAUDE.md must import @AGENTS.md"
     for sf in "$target"/.claude/settings*.json; do [ -f "$sf" ] && grep -Eqi '"disableAllHooks"[[:space:]]*:[[:space:]]*"?true' "$sf" && bad "claude: hooks disabled in $(basename "$sf")"; done ;;
   esac

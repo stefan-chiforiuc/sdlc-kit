@@ -25,6 +25,10 @@
         "hooks": [{ "type": "command", "command": "sh \"$(git rev-parse --show-toplevel)/.sdlc/agents/claude-code/guard.sh\"", "onFailure": "block" }]
       },
       {
+        "matcher": "Agent|Task",
+        "hooks": [{ "type": "command", "command": "sh \"$(git rev-parse --show-toplevel)/.sdlc/agents/claude-code/spawn.sh\"", "onFailure": "block" }]
+      },
+      {
         "hooks": [{ "type": "command", "command": "sh \"$(git rev-parse --show-toplevel)/.sdlc/agents/claude-code/audit.sh\"" }]
       }
     ]

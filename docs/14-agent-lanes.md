@@ -33,7 +33,7 @@ The orchestrator puts every request in one lane (`core/team/lanes.yml`); a human
 - **Disagreement** (e.g. architect vs challenger): the human gets both positions in 2 lines each; a durable outcome becomes an ADR.
 - **WIP and priority**: the budget caps concurrent items and parallel writers; `critical` pauses other items; items waiting on a human are parked and resumed from the blackboard.
 - **Gate reviewer**: joins any lane whose change touches a sensitive path; infra always.
-- **Budget**: per item agents, parallel writers, minutes and tool calls. The auditor compares actuals from the audit log with the plan (per agent once `audit.sh` records `agent_type`, PR 2); an overrun stops the item and asks the human to descope or extend.
+- **Budget**: per item agents, parallel writers, minutes and tool calls. The auditor compares actuals from the audit log with the plan (per agent: `audit-report.sh` "by agent"); an overrun stops the item and asks the human to descope or extend.
 - **Retro**: on close the auditor writes one line (estimate vs actual); the planner adjusts lane defaults in `lanes.yml` through a normal PR.
 
 ## What critical does not change

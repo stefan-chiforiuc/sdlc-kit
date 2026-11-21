@@ -14,6 +14,9 @@ jsonl_ok() { python3 -c 'import json,sys; [json.loads(l) for l in open(sys.argv[
 mkrepo h1
 [ "$(hook "$(bashj 'git status')")" = 0 ] && [ -f $LOG ] && ok "hook logs a tool call and exits 0" || bad "hook logs"
 jsonl_ok $LOG && grep -q '"tool":"Bash"' $LOG && grep -q '"session":"s-123"' $LOG && grep -q '"summary":"git status"' $LOG && ok "log line is valid JSON with tool, session and summary" || bad "log line format"
+[ "$(hook '{"tool_name":"Bash","agent_id":"a1","agent_type":"developer","tool_input":{"command":"ls"}}')" = 0 ] && tail -1 $LOG | grep -q '"agent":"developer"' && ok "subagent name is logged (agent_type)" || bad "agent field"
+[ "$(hook '{"tool_name":"Bash","tool_input":{"command":"echo \"agent_type\": \"x\""}}')" = 0 ] && tail -1 $LOG | grep -q '"agent":""' && ok "agent_type text inside a command is not taken as the agent" || bad "agent field spoofed by command text"
+[ "$(hook '{"tool_name":"Bash","agent_type":"developer","tool_input":{"command":"ls","agent_type":"orchestrator"}}')" = 0 ] && tail -1 $LOG | grep -q '"agent":"?"' && ok "two agent_type values are logged as unknown, not guessed" || bad "ambiguous agent field"
 [ "$(hook '{"tool_name":"Edit","tool_input":{"file_path":"/p/src/a.js"}}')" = 0 ] && tail -1 $LOG | grep -q '"summary":"/p/src/a.js"' && ok "file_path is the summary for file tools" || bad "file_path summary"
 [ "$(hook '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/p/n.ipynb"}}')" = 0 ] && tail -1 $LOG | grep -q 'n.ipynb' && ok "notebook_path is the summary for notebook edits" || bad "notebook summary"
 # redaction
@@ -71,7 +74,8 @@ o=$(sh "$AR" --since 2000-01-01 2>&1); [ $? -eq 0 ] && has "$o" "since 2000-01-0
 o=$(sh "$AR" --bogus 2>&1); [ $? -ne 0 ] && ok "unknown option rejected" || bad "unknown option"
 o=$(sh "$AR" --log 2>&1); [ $? -ne 0 ] && has "$o" "missing value" && ok "missing option value rejected" || bad "missing value"
 # log section
-mkdir -p .sdlc/out; printf '%s\n' '{"ts":"2026-11-19T10:00:00Z","tool":"Bash","session":"a","summary":"x"}' '{"ts":"2026-11-19T10:05:00Z","tool":"Edit","session":"a","summary":"y"}' '{"ts":"2026-11-19T11:00:00Z","tool":"Bash","session":"b","summary":"z"}' > .sdlc/out/agent-audit.jsonl
+mkdir -p .sdlc/out; printf '%s\n' '{"ts":"2026-11-19T10:00:00Z","tool":"Bash","session":"a","summary":"x"}' '{"ts":"2026-11-19T10:05:00Z","tool":"Edit","session":"a","summary":"y"}' '{"ts":"2026-11-19T11:00:00Z","tool":"Bash","session":"b","agent":"developer","summary":"z"}' > .sdlc/out/agent-audit.jsonl
 o=$(sh "$AR" 2>&1); has "$o" "3 tool-call attempts" && has "$o" "sessions: 2" && has "$o" "first: 2026-11-19T10:00:00Z   last: 2026-11-19T11:00:00Z" && ok "report summarises the audit log" || bad "log summary ($o)"
 printf '%s' "$o" | grep -E '^ +[0-9]+ +Bash$' >/dev/null || printf '%s' "$o" | grep -Eq '2 +Bash' && ok "report counts calls per tool" || bad "per-tool counts ($o)"
+printf '%s' "$o" | grep -Eq '^ +2 +main$' && printf '%s' "$o" | grep -Eq '^ +1 +developer$' && ok "report counts calls per agent (old lines count as main)" || bad "per-agent counts ($o)"
 exit $fail
