@@ -84,6 +84,56 @@ allowed_raw 'git commit -m \"docs: touch .claude and mkdir .sdlc\"'
 allowed_raw 'git commit -F msg.txt'
 for c in 'git diff -- .claude/ > /tmp/p.patch' 'cat .claude/settings.json > /tmp/x' 'git log --oneline -n 5' 'git push origin claude/x'; do allowed_cmd "$c"; done
 blocked_raw 'git commit \"--no-verify\" -m x'
+# ---- third review: subshells, noclobber, heredoc messages, Windows paths, fail closed
+# control: no-direct-push-default / no-hook-bypass (git inside ( ), $( ), ` `, { }, or hidden behind a variable)
+for c in '(git push origin main)' 'x=$(git push origin main)' '`git push origin main`' '{ git push origin main; }' 'git push origin {feat,main}' \
+  '(git commit --no-verify -m x)' '"$(command -v git)" commit --no-verify -m x' 'g=git; $g commit --no-verify -m x' \
+  "\$'\\u0067it' push origin main"; do blocked_cmd "$c"; done
+# control: protect-sdlc-config / ask-sensitive-paths (noclobber redirect)
+blocked_cmd 'echo x >| .claude/settings.json'; asks_cmd 'echo x >| CODEOWNERS'
+# control: protect-sdlc-config / no-direct-push-default (heredoc bodies are always checked; a quoted or commented <<
+# must not hide lines, and a literal backslash-n in the command must not fake a new line)
+blocked_raw 'git commit -F - <<EOF\n$(rm .sdlc/x)\nEOF'
+blocked_raw "python3 - <<'EOF'\\nopen('.sdlc/x','w')\\nEOF"
+blocked_raw "git commit -F - <<'EOF'\\nmsg\\nEOF\\nrm .sdlc/x"
+blocked_raw "bash -s <<'EOF'\\ngit push origin main\\nEOF"
+blocked_raw "git commit -m \\\"a <<'EOF' b\\\"; bash <<'EOF'\\ngit push origin main\\nEOF"
+blocked_raw "git commit -m x #<<'EOF'\\ngit push origin main\\nrm -rf .sdlc\\nEOF"
+blocked_raw "sh -s x\\\\ngit commit -F - <<'EOF'\\ngit push origin main\\nEOF"
+blocked_raw 'git push origin mai\\n'
+# control: no-direct-push-default / no-hook-bypass / protect-sdlc-config (-m payload stripping must not hide targets, flags or writes)
+for c in "git push origin 'feat-m' main 'feat-m'" "git push origin 'feat-m' --force 'feat-m'" "git push origin 'feat-m' +main 'feat-m'" \
+  "git commit 'a-m' --no-verify 'b'" "echo 'a-m' > .sdlc/x 'b'" 'git commit -m "$(git push origin main)"' 'git commit -m "`rm .sdlc/x`"' \
+  "git push -fm 'x' origin claude/x" 'git push origin `printf %s mai n`' \
+  "\$'\\u67it' push origin main" "\$'\\x67it' push origin main" "\$'\\147it' push origin main"; do blocked_cmd "$c"; done
+# a quoted ' -m' that is not a real -m word, or a trailing # comment, must not start a message payload
+for c in "X=\" -m'\" git push origin main #'" "X=' -m\"' git push origin main #\"" "git -c \"a.b= -m'\" push origin main #'" \
+  "X=\" -m'\" rm -rf .sdlc #'" "git commit \" -m'\" --no-verify #'" "git commit -m 'x' #'; git push origin main'"; do blocked_cmd "$c"; done
+# heredoc quotes are literal (no stripping when << is present); -m is only a message flag in git commit/tag without push;
+# a payload that starts with - may be a flag; the internal placeholder cannot be supplied
+blocked_raw "cat <<EOF\\nit's\\nEOF\\necho ' -m '; git push origin main; echo ' '"
+blocked_raw "cat <<EOF\\nit's\\nEOF\\necho ' -m '; rm -rf .sdlc; echo ' '"
+blocked_raw "git commit -F - <<EOF\\nit's fine\\nEOF\\ngit commit -m ' -m '; git push origin main; echo ' '"
+blocked_raw 'echo x@@GBS@@\ngit push origin main'
+for c in "tar -xf a.tar -m '.sdlc/config'" "git --work-tree -m 'push' origin main" "git push origin -o -m 'main'" \
+  "git commit --author -m '--no-verify'" "git commit --author -m ' -n'" "git tag -m 'x' v1; git push origin main"; do blocked_cmd "$c"; done
+for c in "git --namespace commit --work-tree -m 'push' origin main" "git --namespace commit --namespace -m 'push' --force origin x" \
+  "git --namespace commit --work-tree -m 'checkout' -- .sdlc/config" 'git checkout-index -f -- .sdlc/config' 'git switch -f other -- .sdlc' \
+  'git read-tree -u HEAD .sdlc' 'git cherry-pick x -- .claude'; do blocked_cmd "$c"; done
+allowed_cmd "git tag -a v1 -m 'release: push (x) notes'"; allowed_cmd "git commit -m 'push origin main'"
+# control: no-direct-push-default (backslash-newline is a line continuation: bash joins the lines)
+blocked_raw 'git \\\npush origin main'; blocked_raw 'git\\\n push origin main'; blocked_raw 'gi\\\nt push origin main'
+allowed_raw 'git log \\\n  --oneline'; allowed_raw 'echo a\\\\\ngit status'; blocked_raw 'echo a\\\\\ngit push origin main'
+allowed_cmd "git commit -m 'fix: a; b & c | d' -m 'push (x) to main'"
+allowed_cmd "git commit -m 'chore(agents): x' -m 'skips the push and (blocks) main checks'"
+allowed_cmd "git commit -am 'fix: handle -n flag and .claude notes'"
+allowed_cmd 'git commit --message="docs: push (x) to main later"'
+allowed_cmd '(git push origin claude/x)'
+# control: protect-sdlc-config (Windows paths: an escaped backslash before U is not a \u escape)
+allowed_file 'C:\Users\me\AppData\Local\Temp\x\msg.txt'; blocked_file 'C:\Users\me\repo\.sdlc\x'; allowed_cmd 'ls C:\Users\me'
+# fail closed on a command that cannot be parsed; an empty command is fine
+[ "$(run '{"tool_name":"Bash","tool_input":{"command":"git push origin main')" = 2 ] && ok "blocks unparsable command" || bad "should block unparsable command"
+[ "$(run '{"tool_name":"Bash","tool_input":{"command":""}}')" = 0 ] && ok "allows empty command" || bad "should allow empty command"
 # ---- must allow: legitimate work and near-misses
 for c in 'git push -u origin claude/x' 'git push origin HEAD' 'git push origin feature/main-menu' 'git push origin claude/develop-x' 'git push --tags' 'git push --follow-tags origin claude/x' \
   'git commit -m "fix: tidy"' 'git commit -m "docs: mention .sdlc and .claude"' 'git commit -am "chore: x"' 'git status' 'git log --oneline' 'git add .sdlc' \
@@ -92,7 +142,7 @@ for c in 'git push -u origin claude/x' 'git push origin HEAD' 'git push origin f
 for f in /p/src/app.js /p/docs/readme.md /p/.sdlcx/file /p/src/sdlc.txt /p/.github-notes.txt /p/tests/x.sh; do allowed_file "$f"; done
 [ "$(run '{"tool_name":"Read","tool_input":{"path":"/x"}}')" = 0 ] && ok "other tools: no opinion" || bad "other tools: no opinion"
 # ---- control: no-direct-push-default (protected current branch, detected default branch)
-git checkout -q -b main 2>/dev/null; blocked_cmd 'git push origin HEAD'; blocked_cmd 'git push'; git checkout -q claude/feature
+git checkout -q -b main 2>/dev/null; blocked_cmd 'git push origin HEAD'; blocked_cmd 'git push'; blocked_cmd '(git push)'; git checkout -q claude/feature
 git update-ref refs/remotes/origin/develop HEAD; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
 blocked_cmd 'git push origin develop'; allowed_cmd 'git push origin claude/develop-x'
 # ---- settings template
