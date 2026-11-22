@@ -1,5 +1,5 @@
 # SDLC kit installer for Windows PowerShell 5.1+ (also works in PowerShell 7). Needs only git (Git for Windows also provides sh).
-# STATUS: verified on Windows 11, 2026-11-20 under Windows PowerShell 5.1.26100 and PowerShell 7.6.10 (tests/installer.ps1, 59 checks). Symlink refusal untested on Windows.
+# STATUS: last verified 2026-11-20 (tests/installer.ps1, 59 checks, PowerShell 5.1 and 7.6); team-check changes of 2026-11-22 not re-run under PowerShell. Symlink refusal untested on Windows.
 # Usage: powershell -File installer\sdlc.ps1 init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
 #          [--agent claude,copilot,cursor,codex] [--team core|full|none] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc\ are updated only if you have not modified them.
@@ -153,6 +153,11 @@ if ($cmd -eq 'init') {
   Write-Output "sdlc init: target=$target platform=$platform profile=$profileName stack=$stack agent=$agentTxt team=$team"
 
   foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/agents', '.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/team', '.sdlc/team/roles.yml', '.sdlc/team/lanes.yml', '.sdlc/team/specialists.yml', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
+  # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
+  foreach ($d in 'adapters/agent/claude-code/agents', 'adapters/agent/claude-code/agents/specialists') {
+    $dp = Join-Path $kit $d
+    if (Test-Path -LiteralPath $dp -PathType Container) { foreach ($f in (Get-ChildItem -LiteralPath $dp -Filter *.md -File)) { NoLink ".claude/agents/$($f.Name)" } }
+  }
   # managed kit files (.sdlc/)
   foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $kit 'core/gates') -Filter *.sh | Sort-Object Name)) { Put 'managed' $f.FullName ".sdlc/gates/$($f.Name)" }
   foreach ($f in 'release.sh', 'verify.sh', 'audit-report.sh') { Put 'managed' (Join-Path $kit "core/release/$f") ".sdlc/release/$f" }
@@ -286,17 +291,21 @@ if (($mtext -match '(?m)  \.sdlc/agents/claude-code/guard\.sh\s*$') -and ($agCfg
   $agCfgList = @($agCfgList + 'claude'); Write-Output 'info claude guard is installed; checking it although .sdlc/config agent= omits it'
 }
 # config is user-editable: an installed team (roles.yml tracked in MANIFEST) is checked even if team= was changed
+$tmEff = if ($tmCfg) { $tmCfg } else { 'none' }
+$tmHas = [bool]($mtext -match '(?m)  \.sdlc/team/roles\.yml\s*$')
 $tmInst = ($tmCfg -eq 'core' -or $tmCfg -eq 'full')
-if (($mtext -match '(?m)  \.sdlc/team/roles\.yml\s*$') -and -not $tmInst) {
-  $tmInst = $true; Write-Output 'info agent team is installed; checking it although .sdlc/config team= omits it'
+if ($tmHas -and -not $tmInst) {
+  $tmInst = $true; $tmEff = 'core'; Write-Output 'info agent team is installed; checking it although .sdlc/config team= omits it'
 }
 if ($tmInst) {
   $tmMiss = $false
   foreach ($tf in 'roles.yml', 'lanes.yml', 'specialists.yml') {
     if ($mtext -notmatch ('(?m)  ' + [regex]::Escape(".sdlc/team/$tf") + '\s*$')) { Bad "team: MANIFEST lacks .sdlc/team/$tf (re-run init)"; $tmMiss = $true }
   }
-  if (-not $tmMiss) { Ok "team: .sdlc/team files tracked ($tmCfg)" }
+  if (-not $tmMiss) { Ok "team: .sdlc/team files tracked ($tmEff)" }
 }
+# non-destructive installer: a team dir left behind by a downgrade (init --team none) stays on disk, so flag it
+if (-not $tmHas -and (Test-Path -LiteralPath (TPath '.sdlc/team'))) { Bad 'team: .sdlc/team/ exists but is not tracked (left over after --team none?); remove .sdlc/team/ or re-run init --team core' }
 if ($agCfgList -contains 'claude') {
   $cs = TPath '.claude/settings.json'
   # structural check with the real JSON parser: guard command + onFailure=block must appear under both a Bash and an Edit|Write matcher
@@ -345,8 +354,7 @@ if ($agCfgList -contains 'claude') {
   if ((Test-Path -LiteralPath $csPath) -and ((Get-Content -LiteralPath $csPath -Raw) -match 'agents/claude-code/audit\.sh')) { Write-Output 'info agent audit hook: wired' }
   else { Write-Output 'info agent audit hook: not wired (optional; see docs/12-release-audit.md)' }
 }
-$tmShow = if ($tmCfg) { $tmCfg } else { 'none' }
-Write-Output "info team: $tmShow"
+Write-Output "info team: $tmEff"
 if ($agCfgList.Count -gt 0) { Write-Output "info agents: $agCfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)" }
 $coPath = $null
 foreach ($c in 'CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS') { if (Test-Path -LiteralPath (TPath $c)) { $coPath = TPath $c; break } }

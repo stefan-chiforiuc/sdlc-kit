@@ -101,6 +101,8 @@ if [ "$cmd" = init ]; then
   echo "sdlc init: target=$target platform=$platform profile=$profile stack=${stack:-unknown} agent=${agent:-none} team=$team"
 
   for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/team .sdlc/team/roles.yml .sdlc/team/lanes.yml .sdlc/team/specialists.yml .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
+  # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
+  for f in "$kit"/adapters/agent/claude-code/agents/*.md "$kit"/adapters/agent/claude-code/agents/specialists/*.md; do [ -f "$f" ] && nolink ".claude/agents/$(basename "$f")"; done
   # --- managed kit files (.sdlc/)
   for f in "$kit"/core/gates/*.sh; do put managed "$f" ".sdlc/gates/$(basename "$f")" x; done
   for f in release.sh verify.sh audit-report.sh; do put managed "$kit/core/release/$f" ".sdlc/release/$f" x; done
@@ -161,10 +163,10 @@ if [ "$cmd" = init ]; then
   fi
   has_agent copilot && put root "$kit/adapters/agent/copilot/copilot-instructions.md" ".github/copilot-instructions.md"
   has_agent cursor && put root "$kit/adapters/agent/cursor/sdlc.mdc" ".cursor/rules/sdlc.mdc"
+  [ -n "$agent" ] && add_todo "agent controls here are convenience; for org-wide enforcement of Claude Code hooks use managed settings (see docs/11-agent-adapters.md)"
   if [ "$team" != none ]; then
     grep -Eq '^[[:space:]]*/?\.agent-work/?[[:space:]]*$' "$target/.gitignore" 2>/dev/null || add_todo "ignore the agent blackboard: add '.agent-work/' to .gitignore (agents write working notes there)"
   fi
-  [ -n "$agent" ] && add_todo "agent controls here are convenience; for org-wide enforcement of Claude Code hooks use managed settings (see docs/11-agent-adapters.md)"
 
   # --- hooks
   if [ $nohooks -eq 1 ]; then say "SKIP   hooks (--no-hooks)"; add_todo "enable hooks: git config core.hooksPath .sdlc/hooks"
@@ -210,12 +212,16 @@ if [ "$cmd" = check ]; then
   grep -q '  \.sdlc/agents/claude-code/guard\.sh$' "$manifest" && case ",$ag_cfg," in *",claude,"*) ;; *) ag_cfg="${ag_cfg:+$ag_cfg,}claude"; echo "info claude guard is installed; checking it although .sdlc/config agent= omits it" ;; esac
   tm_cfg=$(sed -n 's/^team=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
   tm=${tm_cfg:-none}
-  if grep -q '  \.sdlc/team/roles\.yml$' "$manifest"; then
-    case "$tm" in core|full) ;; *) tm=core; echo "info agent team is installed; checking it although .sdlc/config team= omits it" ;; esac
+  tm_run=0; tm_has=0
+  grep -q '  \.sdlc/team/roles\.yml$' "$manifest" && tm_has=1
+  case "$tm" in core|full) tm_run=1 ;; *) if [ $tm_has -eq 1 ]; then tm=core; tm_run=1; echo "info agent team is installed; checking it although .sdlc/config team= omits it"; fi ;; esac
+  if [ $tm_run -eq 1 ]; then
     tm_ok=1
     for f in roles.yml lanes.yml specialists.yml; do grep -q "  \.sdlc/team/$f\$" "$manifest" || { bad "team: MANIFEST lacks .sdlc/team/$f (re-run init)"; tm_ok=0; }; done
     [ $tm_ok -eq 1 ] && ok "team: .sdlc/team files tracked ($tm)"
   fi
+  # non-destructive installer: a team dir left behind by a downgrade (init --team none) stays on disk, so flag it
+  if [ $tm_has -eq 0 ] && [ -e "$target/.sdlc/team" ]; then bad "team: .sdlc/team/ exists but is not tracked (left over after --team none?); remove .sdlc/team/ or re-run init --team core"; fi
   case ",$ag_cfg," in *",claude,"*)
     cs="$target/.claude/settings.json"
     # structural heuristic (no JSON parser available): the guard must appear once per matcher, both matchers present, onFailure=block on each, no onFailure override
