@@ -169,7 +169,7 @@ o=$(out init --agent claude,foo 2>&1); [ $? -ne 0 ] && ok "mixed valid/invalid a
 newtarget t24 https://github.com/acme/app.git; o=$(out init --owners @a/b); [ ! -d .claude ] && [ ! -d .cursor ] && grep -q '^agent=none' .sdlc/config && ok "no --agent: no agent files" || bad "no --agent: no agent files"
 
 # 20 wiring check cannot be fooled by a string, a comment, a single matcher, or onFailure override
-newtarget t25 https://github.com/acme/app.git; out init --owners @a/b --agent claude >/dev/null; git add -A
+newtarget t25 https://github.com/acme/app.git; out init --owners @a/b --agent claude --team none >/dev/null; git add -A
 cp .claude/settings.json "$tmp/settings.good"
 printf '{"_comment":"agents/claude-code/guard.sh Edit|Write onFailure block","hooks":{}}\n' > .claude/settings.json; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "guard path only in a comment fails" || bad "guard path only in a comment fails"
 sed 's/"onFailure": "block"/"onFailure": "continue"/' "$tmp/settings.good" > .claude/settings.json; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "onFailure=continue fails" || bad "onFailure=continue fails"
@@ -215,4 +215,59 @@ import json,sys
 d=json.load(open(".claude/settings.json")); d["hooks"]["PreToolUse"]=[x for x in d["hooks"]["PreToolUse"] if x.get("matcher")]
 json.dump(d,open(".claude/settings.json","w"),indent=2)'
 o=$(out check); [ $? -eq 0 ] && has "$o" "info agent audit hook: not wired" && ok "audit hook is optional: unwired is reported but does not fail check" || bad "audit optional ($o)"
+# 22 agent team: --team core|full|none (ADR 0011)
+tm_yml() { for f in roles lanes specialists; do [ -f ".sdlc/team/$f.yml" ] && grep -q "  \.sdlc/team/$f\.yml\$" .sdlc/MANIFEST || return 1; done; }
+newtarget t27 https://github.com/acme/app.git; o=$(out init --owners @a/b --agent claude); git add -A
+n=$(ls .claude/agents/*.md | wc -l)
+tm_yml && [ "$n" -eq 10 ] && [ -f .claude/agents/developer.md ] && [ -f .claude/agents/gate-reviewer.md ] && [ ! -e .claude/agents/ux.md ] && [ ! -e .claude/agents/perf.md ] && ok "default team core: 3 yml tracked, 10 agents (9 + gate-reviewer), no specialists" || bad "default team core ($n agents)"
+has "$o" "agent=claude team=core" && grep -q '^team=core' .sdlc/config && ok "header and config record team=core" || bad "team=core recorded"
+o=$(out check); [ $? -eq 0 ] && has "$o" "ok   team: .sdlc/team files tracked (core)" && has "$o" "info team: core" && ok "check reports the tracked team" || bad "check team ($o)"
+# 22b tampered team file
+echo '# tampered' >> .sdlc/team/roles.yml; o=$(out check); [ $? -ne 0 ] && has "$o" "modified .sdlc/team/roles.yml" && ok "tampered .sdlc/team/roles.yml detected" || bad "tampered roles.yml"
+out init --owners @a/b --agent claude --force >/dev/null; git add -A
+# 22c installed spawn hook, run in the installed target, uses the installed team
+printf '{"tool_name":"Agent","agent_id":"a1","agent_type":"developer","tool_input":{"description":"x","prompt":"p","subagent_type":"tester"}}' | sh .sdlc/agents/claude-code/spawn.sh >/dev/null 2>&1; [ $? -eq 2 ] && ok "installed spawn.sh blocks developer -> tester using .sdlc/team" || bad "installed spawn.sh block"
+# 22d team installed, spawn hook unwired fails check
+cp .claude/settings.json "$tmp/t27.good"
+python3 -c '
+import json,sys
+d=json.load(open(sys.argv[1])); d["hooks"]["PreToolUse"]=[e for e in d["hooks"]["PreToolUse"] if e.get("matcher")!="Agent|Task"]
+print(json.dumps(d,indent=2))' "$tmp/t27.good" > .claude/settings.json
+o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire .sdlc/agents/claude-code/spawn.sh" && ok "team installed, spawn hook unwired: check fails" || bad "unwired spawn hook ($o)"
+cp "$tmp/t27.good" .claude/settings.json
+# 22e .agent-work TODO
+o=$(out init --owners @a/b --agent claude); has "$o" "add '.agent-work/' to .gitignore" && ok ".agent-work TODO shown without an ignore line" || bad ".agent-work TODO shown"
+echo '.agent-work/' > .gitignore; o=$(out init --owners @a/b --agent claude); has "$o" "agent-work" && bad ".agent-work TODO must disappear once ignored" || ok ".agent-work TODO gone once .gitignore ignores it"
+# 22f full adds the 6 specialists; re-init without --team keeps full
+newtarget t28 https://github.com/acme/app.git; o=$(out init --owners @a/b --agent claude --team full); git add -A
+n=$(ls .claude/agents/*.md | wc -l)
+specs() { for s in writer compliance data devops perf ux; do [ -f ".claude/agents/$s.md" ] || return 1; done; }
+{ tm_yml && [ "$n" -eq 16 ] && specs && has "$o" "team=full"; } && grep -q '^team=full' .sdlc/config && ok "--team full: 16 agents (6 specialists flat), team=full recorded" || bad "team full ($n agents)"
+o=$(out init --owners @a/b --agent claude); grep -q '^team=full' .sdlc/config && has "$o" "team=full" && ok "re-init without --team keeps team=full" || bad "re-init keeps team=full"
+# 22g none installs nothing team-related; existing developer.md kept
+newtarget t29 https://github.com/acme/app.git; o=$(out init --owners @a/b --agent claude --team none); n=$(ls .claude/agents/*.md | wc -l)
+[ ! -e .sdlc/team ] && [ "$n" -eq 1 ] && [ -f .claude/agents/gate-reviewer.md ] && has "$o" "team=none" && grep -q '^team=none' .sdlc/config && ! has "$o" "agent-work" && ok "--team none: no .sdlc/team, only gate-reviewer, team=none recorded" || bad "team none ($n agents)"
+newtarget t30 https://github.com/acme/app.git; mkdir -p .claude/agents; echo mine > .claude/agents/developer.md
+o=$(out init --owners @a/b --agent claude); [ "$(cat .claude/agents/developer.md)" = mine ] && has "$o" "SKIP.*developer.md" && ok "existing .claude/agents/developer.md kept and reported SKIP" || bad "developer.md kept ($o)"
+# 23 team edge cases
+newtarget t31 https://github.com/acme/app.git; out init --owners @a/b --agent claude >/dev/null; git add -A
+sed -i 's/^team=.*/team=none/' .sdlc/config; o=$(out check)
+[ $? -eq 0 ] && has "$o" "info agent team is installed; checking it although .sdlc/config team= omits it" && has "$o" "ok   team: .sdlc/team files tracked (core)" && has "$o" "info team: core" && ok "config team=none while MANIFEST lists the team: info line, team checked as core" || bad "team=none config with tracked team ($o)"
+sed -i 's/^team=.*/team=core/' .sdlc/config; sed -i '/  \.sdlc\/team\/lanes\.yml$/d' .sdlc/MANIFEST; o=$(out check)
+[ $? -ne 0 ] && has "$o" "team: MANIFEST lacks .sdlc/team/lanes.yml" && ok "MANIFEST missing a team file fails check" || bad "MANIFEST lacks lanes.yml ($o)"
+sed -i '/  \.sdlc\/team\/roles\.yml$/d' .sdlc/MANIFEST; o=$(out check)
+[ $? -ne 0 ] && has "$o" "team: MANIFEST lacks .sdlc/team/roles.yml" && ok "config team=core but MANIFEST lacks roles.yml: team check still runs" || bad "team check without roles.yml in MANIFEST ($o)"
+cd "$tmp/t1"
+o=$(out init --team foo 2>&1); [ $? -ne 0 ] && has "$o" "--team must be core, full or none" && ok "invalid --team rejected" || bad "invalid --team rejected ($o)"
+o=$(out init --team 2>&1); [ $? -ne 0 ] && has "$o" "missing value for --team" && ok "--team without a value rejected" || bad "--team without a value rejected ($o)"
+newtarget t32 https://github.com/acme/app.git; o=$(out init --owners @a/b --team core)
+tm_yml && [ ! -e .claude ] && has "$o" "add '.agent-work/' to .gitignore" && ok "--team core without --agent claude: 3 yml, .agent-work TODO, no .claude/agents" || bad "team core without claude ($o)"
+ao=$(echo "$o" | grep -n 'agent controls here' | head -1 | cut -d: -f1); [ -z "$ao" ] && ok "no agent: no 'agent controls' TODO" || bad "unexpected agent TODO"
+for sp in .agent-work /.agent-work/ /.agent-work; do printf '%s\n' "$sp" > .gitignore; o=$(out init --owners @a/b --team core); has "$o" "agent-work" && bad ".agent-work TODO must disappear for ignore spelling $sp" || ok ".agent-work TODO suppressed by '$sp'"; done
+newtarget t33 https://github.com/acme/app.git; o=$(out init --owners @a/b --agent claude)
+a1=$(echo "$o" | grep -n 'agent controls here' | head -1 | cut -d: -f1); a2=$(echo "$o" | grep -n "add '.agent-work/'" | head -1 | cut -d: -f1)
+[ -n "$a1" ] && [ -n "$a2" ] && [ "$a2" -gt "$a1" ] && ok ".agent-work TODO comes after the agent-controls TODO" || bad "TODO order ($a1 $a2)"
+# downgrade: --team none after core leaves .sdlc/team/ on disk (never deleted), check must flag it
+newtarget t34 https://github.com/acme/app.git; out init --owners @a/b --agent claude >/dev/null; o=$(out init --owners @a/b --agent claude --team none); git add -A
+o=$(out check); [ $? -ne 0 ] && [ -f .sdlc/team/roles.yml ] && has "$o" "team: .sdlc/team/ exists but is not tracked (left over after --team none?); remove .sdlc/team/ or re-run init --team core" && ok "downgrade to --team none leaves .sdlc/team/, check fails with guidance" || bad "downgrade check ($o)"
 exit $fail

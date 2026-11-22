@@ -1,7 +1,7 @@
 #!/bin/sh
 # SDLC kit installer (Linux, Git Bash). Needs only sh, git, and sha256sum (or shasum).
 # Usage: sh installer/sdlc.sh init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
-#          [--agent claude,copilot,cursor,codex] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
+#          [--agent claude,copilot,cursor,codex] [--owners @org/team] [--team core|full|none] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc/ are updated only if you have not modified them.
 kit=$(cd "$(dirname "$0")/.." && pwd)
 die() { echo "sdlc: $*" >&2; exit 1; }
@@ -15,13 +15,14 @@ has_agent() { case ",$agent," in *",$1,"*) return 0 ;; esac; return 1; }
 need() { [ $# -ge 2 ] || die "missing value for $1"; }
 
 cmd=$1; [ -n "$cmd" ] && shift
-target=.; profile=""; platform=""; agent=""; owners=""; license=""; dry=0; force=0; nohooks=0
+target=.; profile=""; platform=""; agent=""; team=""; owners=""; license=""; dry=0; force=0; nohooks=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) need "$@"; target=$2; shift 2 ;;
     --profile) need "$@"; profile=$2; shift 2 ;;
     --platform) need "$@"; platform=$2; shift 2 ;;
     --agent) need "$@"; agent=$2; shift 2 ;;
+    --team) need "$@"; team=$2; shift 2 ;;
     --owners) need "$@"; owners=$2; shift 2 ;;
     --license) need "$@"; license=$2; shift 2 ;;
     --dry-run) dry=1; shift ;;
@@ -89,14 +90,19 @@ if [ "$cmd" = init ]; then
   [ -n "$agent" ] || agent=$(sed -n 's/^agent=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
   [ "$agent" = none ] && agent=""
   [ -z "$agent" ] || valid "$agent" '^(claude|copilot|cursor|codex)(,(claude|copilot|cursor|codex))*$' || die "unsupported --agent (supported, comma separated: claude,copilot,cursor,codex)"
+  [ -n "$team" ] || team=$(sed -n 's/^team=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
+  if [ -z "$team" ]; then if has_agent claude; then team=core; else team=none; fi; fi
+  valid "$team" '^(core|full|none)$' || die "--team must be core, full or none"
   stack=""
   for m in package.json:node pyproject.toml:python requirements.txt:python go.mod:go pom.xml:java build.gradle:java Cargo.toml:rust; do
     [ -e "$target/${m%%:*}" ] && case ",$stack," in *",${m##*:},"*) ;; *) stack="$stack${stack:+,}${m##*:}" ;; esac
   done
   ls "$target"/*.csproj "$target"/*.sln >/dev/null 2>&1 && stack="$stack${stack:+,}dotnet"
-  echo "sdlc init: target=$target platform=$platform profile=$profile stack=${stack:-unknown} agent=${agent:-none}"
+  echo "sdlc init: target=$target platform=$platform profile=$profile stack=${stack:-unknown} agent=${agent:-none} team=$team"
 
-  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
+  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/team .sdlc/team/roles.yml .sdlc/team/lanes.yml .sdlc/team/specialists.yml .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
+  # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
+  for f in "$kit"/adapters/agent/claude-code/agents/*.md "$kit"/adapters/agent/claude-code/agents/specialists/*.md; do [ -f "$f" ] && nolink ".claude/agents/$(basename "$f")"; done
   # --- managed kit files (.sdlc/)
   for f in "$kit"/core/gates/*.sh; do put managed "$f" ".sdlc/gates/$(basename "$f")" x; done
   for f in release.sh verify.sh audit-report.sh; do put managed "$kit/core/release/$f" ".sdlc/release/$f" x; done
@@ -109,6 +115,9 @@ if [ "$cmd" = init ]; then
     done
   fi
   put managed "$kit/VERSION" ".sdlc/VERSION"
+  if [ "$team" != none ]; then
+    for f in roles.yml lanes.yml specialists.yml; do put managed "$kit/core/team/$f" ".sdlc/team/$f"; done
+  fi
   # templates (reference copies)
   for f in AGENTS.md CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do put managed "$kit/core/templates/$f" ".sdlc/templates/$f"; done
   # user config: profiles.yml with chosen profile (copy only if absent)
@@ -145,10 +154,19 @@ if [ "$cmd" = init ]; then
     put root "$ak/skills/pr-ready/SKILL.md" ".claude/skills/pr-ready/SKILL.md"
     put root "$ak/skills/verify-tool/SKILL.md" ".claude/skills/verify-tool/SKILL.md"
     put root "$ak/agents/gate-reviewer.md" ".claude/agents/gate-reviewer.md"
+    if [ "$team" != none ]; then
+      for f in "$ak"/agents/*.md; do [ -f "$f" ] || continue; [ "$(basename "$f")" = gate-reviewer.md ] && continue; put root "$f" ".claude/agents/$(basename "$f")"; done
+      if [ "$team" = full ]; then
+        for f in "$ak"/agents/specialists/*.md; do [ -f "$f" ] || continue; put root "$f" ".claude/agents/$(basename "$f")"; done
+      fi
+    fi
   fi
   has_agent copilot && put root "$kit/adapters/agent/copilot/copilot-instructions.md" ".github/copilot-instructions.md"
   has_agent cursor && put root "$kit/adapters/agent/cursor/sdlc.mdc" ".cursor/rules/sdlc.mdc"
   [ -n "$agent" ] && add_todo "agent controls here are convenience; for org-wide enforcement of Claude Code hooks use managed settings (see docs/11-agent-adapters.md)"
+  if [ "$team" != none ]; then
+    grep -Eq '^[[:space:]]*/?\.agent-work/?[[:space:]]*$' "$target/.gitignore" 2>/dev/null || add_todo "ignore the agent blackboard: add '.agent-work/' to .gitignore (agents write working notes there)"
+  fi
 
   # --- hooks
   if [ $nohooks -eq 1 ]; then say "SKIP   hooks (--no-hooks)"; add_todo "enable hooks: git config core.hooksPath .sdlc/hooks"
@@ -161,7 +179,7 @@ if [ "$cmd" = init ]; then
   if [ $dry -eq 0 ]; then
     mkdir -p "$target/.sdlc"
     sort -k2 "$newm" > "$manifest"
-    printf 'version=%s\nprofile=%s\nplatform=%s\nagent=%s\nstack=%s\n' "$(cat "$kit/VERSION")" "$profile" "$platform" "${agent:-none}" "${stack:-unknown}" > "$target/.sdlc/config"
+    printf 'version=%s\nprofile=%s\nplatform=%s\nagent=%s\nteam=%s\nstack=%s\n' "$(cat "$kit/VERSION")" "$profile" "$platform" "${agent:-none}" "$team" "${stack:-unknown}" > "$target/.sdlc/config"
     [ "$license" = none ] && echo "license=none" >> "$target/.sdlc/config"
   fi
   [ "$platform" = github ] && add_todo "review then apply rulesets as a human admin: sh .sdlc/adapters/github/apply.sh plan"
@@ -192,6 +210,18 @@ if [ "$cmd" = check ]; then
   ag_cfg=$(sed -n 's/^agent=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
   # config is user-editable: an installed claude guard (hash-tracked in MANIFEST) counts as configured even if agent= was changed
   grep -q '  \.sdlc/agents/claude-code/guard\.sh$' "$manifest" && case ",$ag_cfg," in *",claude,"*) ;; *) ag_cfg="${ag_cfg:+$ag_cfg,}claude"; echo "info claude guard is installed; checking it although .sdlc/config agent= omits it" ;; esac
+  tm_cfg=$(sed -n 's/^team=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
+  tm=${tm_cfg:-none}
+  tm_run=0; tm_has=0
+  grep -q '  \.sdlc/team/roles\.yml$' "$manifest" && tm_has=1
+  case "$tm" in core|full) tm_run=1 ;; *) if [ $tm_has -eq 1 ]; then tm=core; tm_run=1; echo "info agent team is installed; checking it although .sdlc/config team= omits it"; fi ;; esac
+  if [ $tm_run -eq 1 ]; then
+    tm_ok=1
+    for f in roles.yml lanes.yml specialists.yml; do grep -q "  \.sdlc/team/$f\$" "$manifest" || { bad "team: MANIFEST lacks .sdlc/team/$f (re-run init)"; tm_ok=0; }; done
+    [ $tm_ok -eq 1 ] && ok "team: .sdlc/team files tracked ($tm)"
+  fi
+  # non-destructive installer: a team dir left behind by a downgrade (init --team none) stays on disk, so flag it
+  if [ $tm_has -eq 0 ] && [ -e "$target/.sdlc/team" ]; then bad "team: .sdlc/team/ exists but is not tracked (left over after --team none?); remove .sdlc/team/ or re-run init --team core"; fi
   case ",$ag_cfg," in *",claude,"*)
     cs="$target/.claude/settings.json"
     # structural heuristic (no JSON parser available): the guard must appear once per matcher, both matchers present, onFailure=block on each, no onFailure override
@@ -211,6 +241,7 @@ if [ "$cmd" = check ]; then
   rs="$target/.sdlc/release/allowed_signers"
   if [ -f "$rs" ]; then echo "info release signers: $(awk 'NF && $1 !~ /^#/' "$rs" | wc -l | tr -d ' ') configured in .sdlc/release/allowed_signers (trust anchor; changes need a code owner)"; fi
   case ",$ag_cfg," in *",claude,"*) if grep -q 'agents/claude-code/audit\.sh' "$target/.claude/settings.json" 2>/dev/null; then echo "info agent audit hook: wired"; else echo "info agent audit hook: not wired (optional; see docs/12-release-audit.md)"; fi ;; esac
+  echo "info team: $tm"
   [ -n "$ag_cfg" ] && [ "$ag_cfg" != none ] && echo "info agents: $ag_cfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)"
   co=""; for c in CODEOWNERS .github/CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { co="$target/$c"; break; }; done
   if [ -n "$co" ]; then
