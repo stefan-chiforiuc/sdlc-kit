@@ -26,7 +26,7 @@ Rules for any AI agent working in this repository. Humans follow the same proces
 - Do not restate the task or document the obvious. Notes go on the item's blackboard (`.agent-work/<item>/`), linked, never copied; decisions to an ADR, outcomes to the PR body.
 - Stay in your role and lane; ask the orchestrator (`needs-input <role>`) for anything else. Stop at the budget and report.
 - Run tests in the foreground and wait for the result; never hand back while a command or agent you started is still running.
-- Never delete or overwrite files you did not create (scratch included).
+- Never delete or overwrite untracked or scratch files you did not create.
 
 ## Project facts (fill in)
 - Build / test / lint commands:
