@@ -20,7 +20,7 @@ done
 sh tests/installer.sh >/dev/null && ok "installer tests (sh)" || bad "installer tests (sh)"
 # installer surface: sdlc.ps1 must mention the same flags and output tokens as sdlc.sh (behaviour is tested by tests/installer.ps1, which runs on Windows only)
 par=0
-for t in --target --profile --platform --agent --owners --license --dry-run --force --no-hooks init check 'COPY   ' 'UPDATE ' 'KEEP   ' 'SKIP   ' 'summary: created=' 'sdlc check: OK' 'modified ' 'core.hooksPath'; do
+for t in --target --profile --platform --agent --team --owners --license --dry-run --force --no-hooks init check 'COPY   ' 'UPDATE ' 'KEEP   ' 'SKIP   ' 'summary: created=' 'sdlc check: OK' 'modified ' 'core.hooksPath'; do
   grep -qF -- "$t" installer/sdlc.sh && grep -qF -- "$t" installer/sdlc.ps1 || { bad "installer parity: '$t'"; par=1; }
 done
 [ -f tests/installer.ps1 ] || { bad "tests/installer.ps1 missing"; par=1; }

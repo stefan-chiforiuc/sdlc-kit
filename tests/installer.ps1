@@ -137,8 +137,8 @@ try {
 
   # wiring check cannot be fooled by a string, a single matcher, or onFailure override (mirrors section 20)
   NewTarget 't25' 'https://github.com/acme/app.git'
-  Sdlc init --owners '@a/b' --agent claude | Out-Null; Invoke-Git add -A | Out-Null
-  $good = [IO.File]::ReadAllText((Join-Path (Get-Location) '.claude/settings.json'))
+  Sdlc init --owners '@a/b' --agent claude --team none | Out-Null; Invoke-Git add -A | Out-Null
+  $good =[IO.File]::ReadAllText((Join-Path (Get-Location) '.claude/settings.json'))
   WriteText '.claude/settings.json' "{`"_comment`":`"agents/claude-code/guard.sh Edit|Write onFailure block`",`"hooks`":{}}`n"
   $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'does not wire')) 'guard path only in a comment fails'
   WriteText '.claude/settings.json' ($good.Replace('"onFailure": "block"', '"onFailure": "continue"'))
@@ -185,6 +185,48 @@ try {
   $m = @((Get-Content .claude/settings.json -Raw | ConvertFrom-Json).hooks.PreToolUse | ForEach-Object { $_.matcher }) | Sort-Object
   Check ((($m -join ',') -eq 'Agent|Task,Bash,Edit|Write|NotebookEdit') -and ((Get-Content .claude/settings.json -Raw) -notmatch 'audit\.sh')) 'unwired-audit fixture keeps the guard and spawn matchers, drops audit hook'
   $o = Sdlc check; Check (($script:rc -eq 0) -and (Has $o 'info agent audit hook: not wired')) 'audit hook is optional: unwired is reported but does not fail check'
+
+  # agent team: --team core|full|none (mirrors section 22 of tests/installer.sh)
+  function TeamYml { $man = Get-Content .sdlc/MANIFEST -Raw; foreach ($f in 'roles', 'lanes', 'specialists') { if (-not ((Test-Path ".sdlc/team/$f.yml") -and ($man -match ('(?m)^[0-9a-f]{64}  \.sdlc/team/' + $f + '\.yml\s*$')))) { return $false } }; return $true }
+  function AgentCount { @(Get-ChildItem .claude/agents -Filter *.md).Count }
+  NewTarget 't27' 'https://github.com/acme/app.git'
+  $o = Sdlc init --owners '@a/b' --agent claude; Invoke-Git add -A | Out-Null
+  Check ((TeamYml) -and ((AgentCount) -eq 10) -and (Test-Path .claude/agents/developer.md) -and (Test-Path .claude/agents/gate-reviewer.md) -and (-not (Test-Path .claude/agents/ux.md)) -and (-not (Test-Path .claude/agents/perf.md))) 'default team core: 3 yml tracked, 10 agents (9 + gate-reviewer), no specialists'
+  Check ((Has $o 'agent=claude team=core') -and ((Get-Content .sdlc/config -Raw) -match '(?m)^team=core')) 'header and config record team=core'
+  $o = Sdlc check; Check (($script:rc -eq 0) -and (Has $o 'ok   team: .sdlc/team files tracked (core)') -and (Has $o 'info team: core')) 'check reports the tracked team'
+  Add-Content .sdlc/team/roles.yml '# tampered'
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'modified .sdlc/team/roles.yml')) 'tampered .sdlc/team/roles.yml detected'
+  Sdlc init --force --owners '@a/b' --agent claude | Out-Null; Invoke-Git add -A | Out-Null
+  $sh = Get-Command sh -ErrorAction SilentlyContinue
+  if ($sh) {
+    $p = '{"tool_name":"Agent","agent_id":"a1","agent_type":"developer","tool_input":{"description":"x","prompt":"p","subagent_type":"tester"}}'
+    $pe = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; $p | & $sh.Source .sdlc/agents/claude-code/spawn.sh 2>&1 | Out-Null; $src = $LASTEXITCODE; $ErrorActionPreference = $pe
+    Check ($src -eq 2) 'installed spawn.sh blocks developer -> tester using .sdlc/team'
+  } else { Write-Output 'info sh not found: installed spawn.sh probe skipped (covered by tests/installer.sh)' }
+  $good27 = [IO.File]::ReadAllText((Join-Path (Get-Location) '.claude/settings.json'))
+  $j = $good27 | ConvertFrom-Json; $j.hooks.PreToolUse = @($j.hooks.PreToolUse | Where-Object { $_.matcher -ne 'Agent|Task' })
+  WriteText '.claude/settings.json' ($j | ConvertTo-Json -Depth 20)
+  $o = Sdlc check; Check (($script:rc -ne 0) -and (Has $o 'does not wire .sdlc/agents/claude-code/spawn.sh')) 'team installed, spawn hook unwired: check fails'
+  WriteText '.claude/settings.json' $good27
+  $o = Sdlc init --owners '@a/b' --agent claude; Check (Has $o "add '.agent-work/' to .gitignore") '.agent-work TODO shown without an ignore line'
+  WriteText '.gitignore' ".agent-work/`n"
+  $o = Sdlc init --owners '@a/b' --agent claude; Check (-not (Has $o 'agent-work')) '.agent-work TODO gone once .gitignore ignores it'
+
+  NewTarget 't28' 'https://github.com/acme/app.git'
+  $o = Sdlc init --owners '@a/b' --agent claude --team full; Invoke-Git add -A | Out-Null
+  $spec = $true; foreach ($s in 'writer', 'compliance', 'data', 'devops', 'perf', 'ux') { if (-not (Test-Path ".claude/agents/$s.md")) { $spec = $false } }
+  Check ((TeamYml) -and ((AgentCount) -eq 16) -and $spec -and (Has $o 'team=full') -and ((Get-Content .sdlc/config -Raw) -match '(?m)^team=full')) '--team full: 16 agents (6 specialists flat), team=full recorded'
+  $o = Sdlc init --owners '@a/b' --agent claude
+  Check ((Has $o 'team=full') -and ((Get-Content .sdlc/config -Raw) -match '(?m)^team=full')) 're-init without --team keeps team=full'
+
+  NewTarget 't29' 'https://github.com/acme/app.git'
+  $o = Sdlc init --owners '@a/b' --agent claude --team none
+  Check ((-not (Test-Path .sdlc/team)) -and ((AgentCount) -eq 1) -and (Test-Path .claude/agents/gate-reviewer.md) -and (Has $o 'team=none') -and ((Get-Content .sdlc/config -Raw) -match '(?m)^team=none') -and (-not (Has $o 'agent-work'))) '--team none: no .sdlc/team, only gate-reviewer, team=none recorded'
+
+  NewTarget 't30' 'https://github.com/acme/app.git'
+  New-Item -ItemType Directory -Force .claude/agents | Out-Null; WriteText '.claude/agents/developer.md' 'mine'
+  $o = Sdlc init --owners '@a/b' --agent claude
+  Check (((Get-Content .claude/agents/developer.md -Raw).Trim() -eq 'mine') -and ($o -match 'SKIP.*developer\.md')) 'existing .claude/agents/developer.md kept and reported SKIP'
 } finally {
   Set-Location $root
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
