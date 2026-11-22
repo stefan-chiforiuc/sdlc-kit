@@ -12,10 +12,12 @@ Windows: `powershell -File installer\sdlc.ps1 init --dry-run` (verified on Windo
 | `--profile team\|small\|solo` | Approval profile written to `.sdlc/policy/profiles.yml` (once) |
 | `--owners @org/team` | Create CODEOWNERS (humans only); omitted = TODO, not a placeholder file |
 | `--agent claude,copilot,cursor,codex` | Install agent adapters (docs/11); remembered in `.sdlc/config` |
+| `--team core\|full\|none` | Agent team (docs/13). Default: from `team=` in `.sdlc/config` on re-init, else `core` with `--agent claude`, else `none`; recorded as `team=` in `.sdlc/config` |
 | `--license none` | Opt out of the LICENSE gate (recorded) |
 | `--force` / `--no-hooks` / `--platform none` | Restore modified kit files / skip hooks / skip adapter |
 
 Also installs `.sdlc/release/` (release, verify, audit report; docs/12) and a `allowed_signers` trust-anchor template (copied once). Safety: refuses to write through symlinks; never overwrites your files; kit files you modified are kept and `check` flags them; existing `core.hooksPath` is respected (ADR 0007).
+Team: `core` or `full` installs `.sdlc/team/{roles,lanes,specialists}.yml` (managed, hash-tracked) and, with `--agent claude`, the role agents into `.claude/agents/` (project files, never overwritten); `full` adds the specialists. `none` installs neither (gate-reviewer stays). `check` fails if a team is installed but MANIFEST lacks the team files, and requires the spawn hook then. Init adds a TODO if `.gitignore` lacks `.agent-work/` (the blackboard); it never edits `.gitignore`.
 After init: review `.sdlc/adapters/github/apply.sh plan`, fill `AGENTS.md`, set `break_glass_users` and `agent_accounts`, commit `.sdlc/`.
 
 `check` is drift detection, not tamper-proofing: anyone who can edit the kit can edit `MANIFEST`. The real control is a code owner reviewing every `.sdlc/` change (CODEOWNERS must cover it) plus server-side rules. `check` runs gates only when kit files are intact; do not run it on an untrusted checkout. `--owners` accepts any `@name`; "humans only" is enforced only for accounts listed in `agent_accounts` (flow list `[a, b]`).
