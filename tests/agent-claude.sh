@@ -201,13 +201,16 @@ for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/roles.yml
   cons=$(awk -v r="$r" '/^  - id:/{id=$3} id==r && /consults:/{print; exit}' "$root/core/team/roles.yml")
   case "$cons" in *'[]'*) case ", $tools," in *", Agent,"*|*" Agent("*) bad "$r: consults nobody but has the Agent tool"; tf=1 ;; esac ;; esac
   if [ "$w" = true ]; then printf '%s\n' "$fm" | grep -q '^isolation: worktree$' && printf '%s\n' "$fm" | grep -Eq '^maxTurns: [0-9]+$' || { bad "$r: writing role needs isolation: worktree and maxTurns"; tf=1; }
-  else case "$r" in orchestrator|planner) ;; *) case ", $tools," in *", Edit,"*|*", Write,"*|*"NotebookEdit"*) bad "$r: read-only role has write tools"; tf=1 ;; esac ;; esac; fi
+  else case "$r" in orchestrator|planner) ;; *)
+    for t in $(printf '%s' "$tools" | tr ',' '\n' | sed 's/^ *//;s/ *$//;s/ /_/g'); do
+      case "$t" in Read|Grep|Glob|Bash|Agent) ;; *) bad "$r: read-only role tool not allowed: $t"; tf=1 ;; esac; done ;; esac; fi
 done
 [ $tf -eq 0 ] && ok "team agent files match roles.yml (model, effort, color, isolation, read-only tools)"
 # ---- specialist agent files match core/team/specialists.yml (read-only advisors)
-SP="$A/specialists"; sf=0
+SPD="$A/specialists"; sf=0
 for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/specialists.yml"); do
-  f="$SP/$r.md"; [ -f "$f" ] || { bad "missing agent file for specialist $r"; sf=1; continue; }
+  f="$SPD/$r.md"; [ -f "$f" ] || { bad "missing agent file for specialist $r"; sf=1; continue; }
+  sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/roles.yml" | grep -qx "$r" && { bad "specialist $r collides with a role id"; sf=1; }
   fm=$(sed -n '2,/^---$/p' "$f")
   printf '%s\n' "$fm" | grep -q "^name: $r$" || { bad "specialist $r: name mismatch"; sf=1; }
   printf '%s\n' "$fm" | grep -q '^description: .\{20,\}' || { bad "specialist $r: description missing"; sf=1; }
@@ -216,9 +219,10 @@ for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/specialis
   printf '%s\n' "$fm" | grep -Eq '^effort: (low|medium|high|xhigh|max)$' || { bad "specialist $r: bad effort"; sf=1; }
   printf '%s\n' "$fm" | grep -Eq '^color: (red|blue|green|yellow|purple|orange|pink|cyan)$' || { bad "specialist $r: bad color"; sf=1; }
   tools=$(printf '%s\n' "$fm" | sed -n 's/^tools: //p')
-  case ", $tools," in *", Edit,"*|*", Write,"*|*", NotebookEdit,"*|*", Agent,"*|*", Agent("*) bad "specialist $r: advisor has write or spawn tools"; sf=1 ;; esac
+  for t in $(printf '%s' "$tools" | tr ',' '\n' | sed 's/^ *//;s/ *$//;s/ /_/g'); do
+    case "$t" in Read|Grep|Glob) ;; Bash) case "$r" in perf|devops|compliance) ;; *) bad "specialist $r: tool not allowed: $t"; sf=1 ;; esac ;; *) bad "specialist $r: tool not allowed: $t"; sf=1 ;; esac; done
 done
-for f in "$SP"/*.md; do [ -f "$f" ] || continue; b=$(basename "$f" .md)
+for f in "$SPD"/*.md; do [ -f "$f" ] || continue; b=$(basename "$f" .md)
   grep -q "^  - id: *$b\$" "$root/core/team/specialists.yml" || { bad "orphan specialist agent file: $b.md"; sf=1; }; done
 [ $sf -eq 0 ] && ok "specialist agent files match specialists.yml (read-only advisors, no orphans)"
 grep -q 'AGENTS.md contract' "$A/developer.md" && ok "agents point to the AGENTS.md reply contract" || bad "reply contract reference"
