@@ -31,7 +31,8 @@ Specialists (`core/team/specialists.yml`, on demand, advise only): `ux`, `perf`,
 - Frontmatter supports `model`, `effort`, `color`, `isolation: worktree`, `maxTurns`, `tools` (sub-agents).
 - Subagents nest 3 levels deep by default (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`), 20 concurrent; non-fork subagents load CLAUDE.md and AGENTS.md (sub-agents).
 - `tools: Agent(a, b)` limits only a main-thread `--agent` session, not a subagent (sub-agents), so spawn rules are a hook: `spawn.sh` (control `team-spawn-rules`, partial) lets a team role start only the roles it consults plus Explore/Plan; only the orchestrator starts writing roles; the main session and non-team agents are unrestricted. PreToolUse hooks fire for subagents with `agent_id` and `agent_type` in the input (hooks).
-- Not verified: `@AGENTS.md` import expansion inside subagents, hook fields for nested subagents, worktree location on disk.
+- Not verified: `@AGENTS.md` import expansion inside subagents, hook fields for nested subagents.
+- Worktrees are created under `.claude/worktrees/` (observed 2026-11-22).
 - Specialists' Claude Code files live in `adapters/agent/claude-code/agents/specialists/` and install flat as `.claude/agents/<id>.md` (subdirectory discovery not verified).
 
 ## Limits

@@ -1,3 +1,4 @@
 .sdlc/out/
 .agent-work/
+.claude/worktrees/
 .claude/settings.local.json
