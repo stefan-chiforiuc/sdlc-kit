@@ -25,6 +25,8 @@ Rules for any AI agent working in this repository. Humans follow the same proces
 - Reply only: `STATUS: done | blocked | needs-input <role> | needs-human` / `RESULT:` at most 5 lines / `NEXT:` one line.
 - Do not restate the task or document the obvious. Notes go on the item's blackboard (`.agent-work/<item>/`), linked, never copied; decisions to an ADR, outcomes to the PR body.
 - Stay in your role and lane; ask the orchestrator (`needs-input <role>`) for anything else. Stop at the budget and report.
+- Run tests in the foreground and wait for the result; never hand back while a command or agent you started is still running.
+- Never delete or overwrite files you did not create (scratch included).
 
 ## Project facts (fill in)
 - Build / test / lint commands:
