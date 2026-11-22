@@ -33,6 +33,8 @@ Specialists (`core/team/specialists.yml`, on demand, advise only): `ux`, `perf`,
 - `tools: Agent(a, b)` limits only a main-thread `--agent` session, not a subagent (sub-agents), so spawn rules are a hook: `spawn.sh` (control `team-spawn-rules`, partial) lets a team role start only the roles it consults plus Explore/Plan; only the orchestrator starts writing roles; the main session and non-team agents are unrestricted. PreToolUse hooks fire for subagents with `agent_id` and `agent_type` in the input (hooks).
 - Not verified: `@AGENTS.md` import expansion inside subagents, hook fields for nested subagents, worktree location on disk.
 
+- Specialists' Claude Code files live in `adapters/agent/claude-code/agents/specialists/` and install flat as `.claude/agents/<id>.md` (subdirectory discovery not verified).
+
 ## Limits
 Instructions (front desk, lanes, contract, "gate-reviewer joins sensitive changes") are advisory: a model can ignore them; CODEOWNERS and hooks enforce. Server-side gates and human approval stay the real control.
 - `spawn.sh` does nothing until a team is installed (`.sdlc/team/`, guard-protected; installer support comes with the team). In the kit repo it reads `core/team/` as committed on the default branch, so an agent's working-tree edit cannot widen its own rules; it trusts local refs (origin/HEAD, main/master), which an agent with Bash could move (`git update-ref`) - the guard does not block ref moves yet.
