@@ -26,7 +26,6 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 5. Release: protected environment, human approver, provenance attached.
 
 ## Open questions
-- Guard: block moves of default/remote-tracking refs (`update-ref`, `symbolic-ref`, `remote set-head`, `branch -f`); both protected-branch detection and the kit-repo spawn rules trust them (docs/13).
 - Windows: `tools/get-opa.ps1` so `tests/run-all.sh` can run on Windows; test `sdlc.ps1` symlink refusal (needs Developer Mode).
 - Phase 7 deferred items: Sigstore/SLSA L3 builds and OpenSSF Scorecard (need CI/network; Scorecard output schema unverified), shipping the agent audit log to a central store, running release scripts on Windows.
 - Deploy-target adapters (OIDC, cloud/k8s checks) on top of environments, strict CI scanners, live end-to-end test of the Claude guard in a real session, verify Cursor/Codex instruction formats when docs are reachable.
