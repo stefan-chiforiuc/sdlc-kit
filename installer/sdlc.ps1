@@ -1,7 +1,7 @@
 # SDLC kit installer for Windows PowerShell 5.1+ (also works in PowerShell 7). Needs only git (Git for Windows also provides sh).
 # STATUS: verified on Windows 11, 2026-11-20 under Windows PowerShell 5.1.26100 and PowerShell 7.6.10 (tests/installer.ps1, 59 checks). Symlink refusal untested on Windows.
 # Usage: powershell -File installer\sdlc.ps1 init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
-#          [--agent claude,copilot,cursor,codex] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
+#          [--agent claude,copilot,cursor,codex] [--team core|full|none] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc\ are updated only if you have not modified them.
 $ErrorActionPreference = 'Stop'
 $kit = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -14,17 +14,18 @@ function Run {
 }
 
 $cmd = ''; if ($args.Count -gt 0) { $cmd = [string]$args[0] }
-$target = '.'; $profileName = ''; $platform = ''; $agent = ''; $owners = ''; $license = ''
+$target = '.'; $profileName = ''; $platform = ''; $agent = ''; $owners = ''; $license = ''; $team = ''
 $dry = $false; $force = $false; $nohooks = $false
 $i = 1
 while ($i -lt $args.Count) {
   $a = [string]$args[$i]
-  if (@('--target', '--profile', '--platform', '--agent', '--owners', '--license') -contains $a -and ($i + 1) -ge $args.Count) { Die "missing value for $a" }
+  if (@('--target', '--profile', '--platform', '--agent', '--team', '--owners', '--license') -contains $a -and ($i + 1) -ge $args.Count) { Die "missing value for $a" }
   switch ($a) {
     '--target'   { $target = [string]$args[$i + 1]; $i += 2 }
     '--profile'  { $profileName = [string]$args[$i + 1]; $i += 2 }
     '--platform' { $platform = [string]$args[$i + 1]; $i += 2 }
     '--agent'    { $agent = [string]$args[$i + 1]; $i += 2 }
+    '--team'     { $team = [string]$args[$i + 1]; $i += 2 }
     '--owners'   { $owners = [string]$args[$i + 1]; $i += 2 }
     '--license'  { $license = [string]$args[$i + 1]; $i += 2 }
     '--dry-run'  { $dry = $true; $i += 1 }
@@ -137,6 +138,11 @@ if ($cmd -eq 'init') {
   if ($agent -eq 'none') { $agent = '' }
   if ($agent -and -not (Valid $agent '^(claude|copilot|cursor|codex)(,(claude|copilot|cursor|codex))*$')) { Die 'unsupported --agent (supported, comma separated: claude,copilot,cursor,codex)' }
   $agentList = @(); if ($agent) { $agentList = @($agent.Split(',')) }
+  if (-not $team -and (Test-Path -LiteralPath (TPath '.sdlc/config'))) {
+    foreach ($l in (Get-Content -LiteralPath (TPath '.sdlc/config'))) { if ($l -match '^team=(.*)$') { $team = $Matches[1]; break } }
+  }
+  if (-not $team) { if ($agentList -contains 'claude') { $team = 'core' } else { $team = 'none' } }
+  if (-not (Valid $team '^(core|full|none)$')) { Die '--team must be core, full or none' }
   $stacks = @()
   foreach ($m in 'package.json:node', 'pyproject.toml:python', 'requirements.txt:python', 'go.mod:go', 'pom.xml:java', 'build.gradle:java', 'Cargo.toml:rust') {
     $f, $s = $m.Split(':'); if ((Test-Path -LiteralPath (TPath $f)) -and ($stacks -notcontains $s)) { $stacks += $s }
@@ -144,9 +150,9 @@ if ($cmd -eq 'init') {
   if ((Get-ChildItem -LiteralPath $target -Filter *.csproj -ErrorAction SilentlyContinue) -or (Get-ChildItem -LiteralPath $target -Filter *.sln -ErrorAction SilentlyContinue)) { $stacks += 'dotnet' }
   $stack = if ($stacks.Count) { $stacks -join ',' } else { 'unknown' }
   $agentTxt = if ($agent) { $agent } else { 'none' }
-  Write-Output "sdlc init: target=$target platform=$platform profile=$profileName stack=$stack agent=$agentTxt"
+  Write-Output "sdlc init: target=$target platform=$platform profile=$profileName stack=$stack agent=$agentTxt team=$team"
 
-  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/agents', '.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
+  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/agents', '.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/team', '.sdlc/team/roles.yml', '.sdlc/team/lanes.yml', '.sdlc/team/specialists.yml', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
   # managed kit files (.sdlc/)
   foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $kit 'core/gates') -Filter *.sh | Sort-Object Name)) { Put 'managed' $f.FullName ".sdlc/gates/$($f.Name)" }
   foreach ($f in 'release.sh', 'verify.sh', 'audit-report.sh') { Put 'managed' (Join-Path $kit "core/release/$f") ".sdlc/release/$f" }
@@ -157,6 +163,7 @@ if ($cmd -eq 'init') {
     foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $kit "adapters/platform/$platform") -File | Sort-Object Name)) { Put 'managed' $f.FullName ".sdlc/adapters/$platform/$($f.Name)" }
   }
   Put 'managed' (Join-Path $kit 'VERSION') '.sdlc/VERSION'
+  if ($team -ne 'none') { foreach ($f in 'roles.yml', 'lanes.yml', 'specialists.yml') { Put 'managed' (Join-Path $kit "core/team/$f") ".sdlc/team/$f" } }
   foreach ($f in 'AGENTS.md', 'CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { Put 'managed' (Join-Path $kit "core/templates/$f") ".sdlc/templates/$f" }
   # user config: profiles.yml with chosen profile (copy only if absent)
   $lines = Get-Content -LiteralPath (Join-Path $kit 'core/policy/profiles.yml'); $d = $false
@@ -198,10 +205,25 @@ if ($cmd -eq 'init') {
     Put 'root' (Join-Path $ak 'skills/pr-ready/SKILL.md') '.claude/skills/pr-ready/SKILL.md'
     Put 'root' (Join-Path $ak 'skills/verify-tool/SKILL.md') '.claude/skills/verify-tool/SKILL.md'
     Put 'root' (Join-Path $ak 'agents/gate-reviewer.md') '.claude/agents/gate-reviewer.md'
+    if ($team -ne 'none') {
+      foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $ak 'agents') -Filter *.md -File | Where-Object { $_.Name -ne 'gate-reviewer.md' } | Sort-Object Name)) { Put 'root' $f.FullName ".claude/agents/$($f.Name)" }
+      if ($team -eq 'full') {
+        foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $ak 'agents/specialists') -Filter *.md -File | Sort-Object Name)) { Put 'root' $f.FullName ".claude/agents/$($f.Name)" }
+      }
+    }
   }
   if ($agentList -contains 'copilot') { Put 'root' (Join-Path $kit 'adapters/agent/copilot/copilot-instructions.md') '.github/copilot-instructions.md' }
   if ($agentList -contains 'cursor') { Put 'root' (Join-Path $kit 'adapters/agent/cursor/sdlc.mdc') '.cursor/rules/sdlc.mdc' }
   if ($agentList.Count -gt 0) { $script:todo += 'agent controls here are convenience; for org-wide enforcement of Claude Code hooks use managed settings (see docs/11-agent-adapters.md)' }
+
+  # blackboard: agents write working notes to .agent-work/; it should not be committed
+  if ($team -ne 'none') {
+    $ignored = $false; $giPath = TPath '.gitignore'
+    if (Test-Path -LiteralPath $giPath) {
+      foreach ($l in (Get-Content -LiteralPath $giPath)) { if (@('.agent-work/', '.agent-work', '/.agent-work/', '/.agent-work') -contains $l.Trim()) { $ignored = $true; break } }
+    }
+    if (-not $ignored) { $script:todo += "ignore the agent blackboard: add '.agent-work/' to .gitignore (agents write working notes there)" }
+  }
 
   # hooks
   if ($nohooks) { Say 'SKIP   hooks (--no-hooks)'; $script:todo += 'enable hooks: git config core.hooksPath .sdlc/hooks' }
@@ -217,7 +239,7 @@ if ($cmd -eq 'init') {
     $keys = [string[]]$new.Keys; [Array]::Sort($keys, [StringComparer]::Ordinal)
     [IO.File]::WriteAllText($manifestPath, ((($keys | ForEach-Object { "$($new[$_])  $_" }) -join "`n") + "`n"), $utf8)
     $ver = (Get-Content -LiteralPath (Join-Path $kit 'VERSION') -Raw).Trim()
-    $cfg = "version=$ver`nprofile=$profileName`nplatform=$platform`nagent=$agentTxt`nstack=$stack`n"
+    $cfg = "version=$ver`nprofile=$profileName`nplatform=$platform`nagent=$agentTxt`nteam=$team`nstack=$stack`n"
     if ($license -eq 'none') { $cfg += "license=none`n" }
     [IO.File]::WriteAllText((TPath '.sdlc/config'), $cfg, $utf8)
   }
@@ -256,10 +278,24 @@ if ((GitCfg 'core.hooksPath') -eq '.sdlc/hooks') { Ok 'hooks enabled' } else { B
 if (Test-Path -LiteralPath (TPath 'AGENTS.md')) { Ok 'AGENTS.md present' } else { Bad 'AGENTS.md missing' }
 $agCfg = ''
 if (Test-Path -LiteralPath (TPath '.sdlc/config')) { foreach ($l in (Get-Content -LiteralPath (TPath '.sdlc/config'))) { if ($l -match '^agent=(.*)$') { $agCfg = $Matches[1]; break } } }
+$tmCfg = ''
+if (Test-Path -LiteralPath (TPath '.sdlc/config')) { foreach ($l in (Get-Content -LiteralPath (TPath '.sdlc/config'))) { if ($l -match '^team=(.*)$') { $tmCfg = $Matches[1]; break } } }
 $agCfgList = @(); if ($agCfg -and $agCfg -ne 'none') { $agCfgList = @($agCfg.Split(',')) }
 # config is user-editable: an installed claude guard (hash-tracked in MANIFEST) counts as configured even if agent= was changed
 if (($mtext -match '(?m)  \.sdlc/agents/claude-code/guard\.sh\s*$') -and ($agCfgList -notcontains 'claude')) {
   $agCfgList = @($agCfgList + 'claude'); Write-Output 'info claude guard is installed; checking it although .sdlc/config agent= omits it'
+}
+# config is user-editable: an installed team (roles.yml tracked in MANIFEST) is checked even if team= was changed
+$tmInst = ($tmCfg -eq 'core' -or $tmCfg -eq 'full')
+if (($mtext -match '(?m)  \.sdlc/team/roles\.yml\s*$') -and -not $tmInst) {
+  $tmInst = $true; Write-Output 'info agent team is installed; checking it although .sdlc/config team= omits it'
+}
+if ($tmInst) {
+  $tmMiss = $false
+  foreach ($tf in 'roles.yml', 'lanes.yml', 'specialists.yml') {
+    if ($mtext -notmatch ('(?m)  ' + [regex]::Escape(".sdlc/team/$tf") + '\s*$')) { Bad "team: MANIFEST lacks .sdlc/team/$tf (re-run init)"; $tmMiss = $true }
+  }
+  if (-not $tmMiss) { Ok "team: .sdlc/team files tracked ($tmCfg)" }
 }
 if ($agCfgList -contains 'claude') {
   $cs = TPath '.claude/settings.json'
@@ -309,6 +345,8 @@ if ($agCfgList -contains 'claude') {
   if ((Test-Path -LiteralPath $csPath) -and ((Get-Content -LiteralPath $csPath -Raw) -match 'agents/claude-code/audit\.sh')) { Write-Output 'info agent audit hook: wired' }
   else { Write-Output 'info agent audit hook: not wired (optional; see docs/12-release-audit.md)' }
 }
+$tmShow = if ($tmCfg) { $tmCfg } else { 'none' }
+Write-Output "info team: $tmShow"
 if ($agCfgList.Count -gt 0) { Write-Output "info agents: $agCfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)" }
 $coPath = $null
 foreach ($c in 'CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS') { if (Test-Path -LiteralPath (TPath $c)) { $coPath = TPath $c; break } }
