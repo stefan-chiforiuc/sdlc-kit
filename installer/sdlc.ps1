@@ -1,5 +1,5 @@
 # SDLC kit installer for Windows PowerShell 5.1+ (also works in PowerShell 7). Needs only git (Git for Windows also provides sh).
-# STATUS: last verified 2026-11-20 (tests/installer.ps1, 59 checks, PowerShell 5.1 and 7.6); team-check changes of 2026-11-22 not re-run under PowerShell. Symlink refusal untested on Windows.
+# STATUS: verified 2026-11-22 under PowerShell 7.6.10 (tests/installer.ps1, 82 checks); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. Symlink refusal untested on Windows.
 # Usage: powershell -File installer\sdlc.ps1 init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
 #          [--agent claude,copilot,cursor,codex] [--team core|full|none] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc\ are updated only if you have not modified them.

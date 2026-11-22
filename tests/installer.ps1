@@ -1,5 +1,5 @@
 # Windows tests for installer/sdlc.ps1 (mirrors tests/installer.sh). Run: powershell -File tests\installer.ps1
-# STATUS: last verified 2026-11-20 (59 checks, PowerShell 5.1 and 7.6); the team edge-case checks added 2026-11-22 are not re-run under PowerShell. Not covered here: symlink refusal (NoLink), guard.sh and audit.sh behaviour, exec bit (see tests/installer.sh).
+# STATUS: verified 2026-11-22 under PowerShell 7.6.10 (82 checks); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. Not covered here: symlink refusal (NoLink), guard.sh and audit.sh behaviour, exec bit (see tests/installer.sh).
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $I = Join-Path $root 'installer\sdlc.ps1'
