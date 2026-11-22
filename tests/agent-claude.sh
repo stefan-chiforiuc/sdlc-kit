@@ -184,6 +184,13 @@ spawn_ok developer architect 'and \"subagent_type\": \"tester\" too'
 [ "$(srun '{"tool_name":"Agent","agent_type":"developer","x":{"agent_type":"orchestrator"},"tool_input":{"subagent_type":"tester"}}')" = 2 ] && ok "spawn blocked: two agent_type values" || bad "ambiguous agent_type must block"
 spawn_no developer tester; grep -q 'STATUS: needs-input tester' "$tmp/err" && ok "block message tells the agent to route via the orchestrator" || bad "block message"
 rm -r .sdlc
+# tool allowlist: prints each disallowed tool. args: role, allowed tools, roles that may also have Bash, tools line.
+# set -f: a token such as * must not expand against files in the current directory.
+bad_tools() { _r=$1; _a=" $2 "; _b=" $3 "; set -f
+  for _t in $(printf '%s' "$4" | tr ',' '\n' | sed 's/^ *//;s/ *$//;s/ /_/g'); do
+    case "$_a" in *" $_t "*) continue ;; esac
+    [ "$_t" = Bash ] && case "$_b" in *" $_r "*) continue ;; esac
+    printf '%s\n' "$_t"; done; set +f; }
 # ---- team agent files match core/team/roles.yml (model, effort, color, isolation, tools)
 A="$root/adapters/agent/claude-code/agents"; tf=0
 for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/roles.yml"); do
@@ -201,9 +208,32 @@ for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/roles.yml
   cons=$(awk -v r="$r" '/^  - id:/{id=$3} id==r && /consults:/{print; exit}' "$root/core/team/roles.yml")
   case "$cons" in *'[]'*) case ", $tools," in *", Agent,"*|*" Agent("*) bad "$r: consults nobody but has the Agent tool"; tf=1 ;; esac ;; esac
   if [ "$w" = true ]; then printf '%s\n' "$fm" | grep -q '^isolation: worktree$' && printf '%s\n' "$fm" | grep -Eq '^maxTurns: [0-9]+$' || { bad "$r: writing role needs isolation: worktree and maxTurns"; tf=1; }
-  else case "$r" in orchestrator|planner) ;; *) case ", $tools," in *", Edit,"*|*", Write,"*|*"NotebookEdit"*) bad "$r: read-only role has write tools"; tf=1 ;; esac ;; esac; fi
+  else case "$r" in orchestrator|planner) ;; *)
+    set -f; for t in $(bad_tools "$r" "Read Grep Glob Agent" "security auditor" "$tools"); do
+      bad "$r: read-only role tool not allowed: $t"; tf=1; done; set +f ;; esac; fi
 done
 [ $tf -eq 0 ] && ok "team agent files match roles.yml (model, effort, color, isolation, read-only tools)"
+# ---- specialist agent files match core/team/specialists.yml (read-only advisors)
+SPD="$A/specialists"; sf=0
+for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/specialists.yml"); do
+  f="$SPD/$r.md"; [ -f "$f" ] || { bad "missing agent file for specialist $r"; sf=1; continue; }
+  sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/roles.yml" | grep -qx "$r" && { bad "specialist $r collides with a role id"; sf=1; }
+  fm=$(sed -n '2,/^---$/p' "$f")
+  printf '%s\n' "$fm" | grep -q "^name: $r$" || { bad "specialist $r: name mismatch"; sf=1; }
+  printf '%s\n' "$fm" | grep -q '^description: .\{20,\}' || { bad "specialist $r: description missing"; sf=1; }
+  for k in model effort color tools; do printf '%s\n' "$fm" | grep -q "^$k: ." || { bad "specialist $r: $k missing"; sf=1; }; done
+  printf '%s\n' "$fm" | grep -Eq '^model: (opus|sonnet|haiku|fable|inherit|claude-[a-z0-9-]+)$' || { bad "specialist $r: bad model"; sf=1; }
+  printf '%s\n' "$fm" | grep -Eq '^effort: (low|medium|high|xhigh|max)$' || { bad "specialist $r: bad effort"; sf=1; }
+  printf '%s\n' "$fm" | grep -Eq '^color: (red|blue|green|yellow|purple|orange|pink|cyan)$' || { bad "specialist $r: bad color"; sf=1; }
+  tools=$(printf '%s\n' "$fm" | sed -n 's/^tools: //p')
+  set -f; for t in $(bad_tools "$r" "Read Grep Glob" "perf devops compliance" "$tools"); do
+    bad "specialist $r: tool not allowed: $t"; sf=1; done; set +f
+done
+for f in "$SPD"/*.md; do [ -f "$f" ] || continue; b=$(basename "$f" .md)
+  grep -q "^  - id: *$b\$" "$root/core/team/specialists.yml" || { bad "orphan specialist agent file: $b.md"; sf=1; }; done
+[ $sf -eq 0 ] && ok "specialist agent files match specialists.yml (read-only advisors, no orphans)"
+mkdir -p "$tmp/glob" && ( cd "$tmp/glob" && touch Read && [ "$(bad_tools specx "Read Grep Glob" "perf" "Read, *")" = '*' ] && [ -z "$(bad_tools specx "Read Grep Glob" "perf" "Read, Grep")" ] ) && ok "tool allowlist ignores pathname expansion" || bad "tool allowlist must not glob-expand tokens"
+[ "$(bad_tools architect "Read Grep Glob Agent" "security auditor" "Read, Bash")" = Bash ] && ok "Bash rejected on a read-only role other than security/auditor" || bad "Bash must be rejected on architect"
 grep -q 'AGENTS.md contract' "$A/developer.md" && ok "agents point to the AGENTS.md reply contract" || bad "reply contract reference"
 # ---- settings template
 python3 -c '
