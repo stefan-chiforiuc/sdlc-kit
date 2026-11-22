@@ -205,9 +205,9 @@ for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/roles.yml
 done
 [ $tf -eq 0 ] && ok "team agent files match roles.yml (model, effort, color, isolation, read-only tools)"
 # ---- specialist agent files match core/team/specialists.yml (read-only advisors)
-S="$A/specialists"; sf=0
+SP="$A/specialists"; sf=0
 for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/specialists.yml"); do
-  f="$S/$r.md"; [ -f "$f" ] || { bad "missing agent file for specialist $r"; sf=1; continue; }
+  f="$SP/$r.md"; [ -f "$f" ] || { bad "missing agent file for specialist $r"; sf=1; continue; }
   fm=$(sed -n '2,/^---$/p' "$f")
   printf '%s\n' "$fm" | grep -q "^name: $r$" || { bad "specialist $r: name mismatch"; sf=1; }
   printf '%s\n' "$fm" | grep -q '^description: .\{20,\}' || { bad "specialist $r: description missing"; sf=1; }
@@ -218,7 +218,7 @@ for r in $(sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$root/core/team/specialis
   tools=$(printf '%s\n' "$fm" | sed -n 's/^tools: //p')
   case ", $tools," in *", Edit,"*|*", Write,"*|*", NotebookEdit,"*|*", Agent,"*|*", Agent("*) bad "specialist $r: advisor has write or spawn tools"; sf=1 ;; esac
 done
-for f in "$S"/*.md; do [ -f "$f" ] || continue; b=$(basename "$f" .md)
+for f in "$SP"/*.md; do [ -f "$f" ] || continue; b=$(basename "$f" .md)
   grep -q "^  - id: *$b\$" "$root/core/team/specialists.yml" || { bad "orphan specialist agent file: $b.md"; sf=1; }; done
 [ $sf -eq 0 ] && ok "specialist agent files match specialists.yml (read-only advisors, no orphans)"
 grep -q 'AGENTS.md contract' "$A/developer.md" && ok "agents point to the AGENTS.md reply contract" || bad "reply contract reference"
