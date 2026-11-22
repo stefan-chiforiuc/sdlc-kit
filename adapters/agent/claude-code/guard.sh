@@ -2,6 +2,9 @@
 # Claude Code PreToolUse guard (matcher: Bash and Edit|Write|NotebookEdit). Reads the tool-call JSON on stdin.
 # exit 2 = block (stderr shown to the agent); JSON on stdout with permissionDecision "ask" = prompt a human; exit 0 = no opinion.
 # Heuristic parsing, NOT a security boundary: server-side rules are the real gate (docs/04-tooling.md). Known gaps: docs/11-agent-adapters.md.
+# Covers: protected paths (file tools and shell text; .claude/worktrees/<name>/ is treated as an ordinary working tree), force/protected
+# pushes, hook skipping, merge/approve and ruleset changes, and partial ref-move rules (update-ref, symbolic-ref writes, remote set-head,
+# branch/tag moves or shadow names, fetch/pull refspecs into refs/remotes or protected branches, aliases, git worktree writes on .claude).
 in=$(cat)
 block() { echo "guard: $1" >&2; exit 2; }
 ask() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$1"; exit 0; }
@@ -19,6 +22,14 @@ if [ -n "$fp" ]; then
   p=$(printf '%s' "$fp" | sed 's#\\\\#/#g; s#\\"#"#g' | tr 'A-Z' 'a-z' | tr -s '/')
   case "$p" in "~"*) block "paths starting with ~ are not allowed; use a normalized path" ;; esac
   case "/$p/" in *"/../"*|*"/./"*) block "path with . or .. segments is not allowed; use a normalized path" ;; esac
+  # .claude/worktrees/<name>/... is an ordinary working tree (protected names below still match inside it);
+  # the directory itself and a bare worktree root are not editable (cleanup is a human step)
+  q="/$p/"
+  case "$q" in */.claude/worktrees/*)
+    r=${q##*/.claude/worktrees/}; r=${r%/}
+    case "$r" in ''|*/*) ;; *) block "worktree directory ($fp): only files inside a worktree may be edited" ;; esac
+    [ -n "$r" ] || block "the .claude/worktrees directory is not editable" ;;
+  esac
   case "/$p/" in
     */.sdlc/*|*/.claude/settings.json/|*/.claude/settings.local.json/|*/.claude/hooks/*|*/.git/*|*/.gitmodules/|*/.mcp.json/) block "protected path ($fp): ask a human to change kit, guard, settings or git config" ;;
     */codeowners/|*/.github/*|*/agents.md/|*/claude.md/|*/.claude/skills/*|*/.claude/agents/*|*/.cursor/*) ask "Sensitive path: $fp. A human must approve." ;;
@@ -93,7 +104,11 @@ ns=$(printf '%s' "$n" | strip_msg)
 tmp=$(mktemp) || block "mktemp failed"; trap 'rm -f "$tmp"' EXIT
 printf '%s\n' "$ns" | awk '{ gsub(/&&|\|\||[;|&]/, "\n"); print }' > "$tmp"
 
+# is_shadow NAME: a ref name that must not be created or moved by an agent (protected branch, HEAD, origin/*, refs/*);
+# git resolves tags before heads before remotes, so such a branch or tag would shadow the refs spawn.sh and the guard read
+is_shadow() { t=${1#refs/heads/}; is_prot "$t" && return 0; case "$t" in HEAD|@|origin/*|refs/*) return 0 ;; esac; return 1; }
 set -f
+cdseen=0
 while IFS= read -r seg; do
   # (-m payloads were already replaced) ( { ` $( start a word and ) } end one, so (git, $(git and `git are seen;
   # then normalise \git and /path/to/git to git
@@ -101,14 +116,111 @@ while IFS= read -r seg; do
   words=$(printf '%s' "$segn" | tr -d "\"'\`")" "
   # --no-verify skips hooks for git and most tools that call it; blocked in any command (git may be hidden behind $g or an alias)
   for w in $words; do case "$w" in --no-verify) block "skipping hooks is not allowed" ;; esac; done
+  case " $words" in *" cd "*|*" pushd "*) cdseen=1 ;; esac
   case " $words" in *" git "*) ;; *) continue ;; esac
+  hasv() { case " $words" in *" $1 "*) return 0 ;; esac; return 1; }
   for w in $words; do case "$w" in --no-v*) block "skipping hooks is not allowed" ;; esac; done
+  # ctx: the hook's current branch may not be the repo git acts on (-C, --git-dir, --work-tree, GIT_DIR=, or after cd/pushd)
+  ctx=0
+  case " $words" in *" -C"*|*" --git-dir"*|*" --work-tree"*|*" GIT_DIR="*|*" GIT_WORK_TREE="*) ctx=1 ;; esac
+  [ "$cdseen" = 1 ] && ctx=1
+  # aliases can hide any git verb
+  for w in $words; do case "$w" in alias.*|-calias.*|--config-env=alias.*) block "git aliases cannot be set from the shell" ;; esac; done
+  # ref moves: update-ref in any form, remote set-head
+  hasv update-ref && block "update-ref moves refs directly; ask a human"
+  hasv set-head && block "remote set-head changes origin/HEAD; a human runs it"
+  if hasv symbolic-ref; then
+    pos=0; skip=0
+    for w in ${words#* symbolic-ref }; do
+      if [ $skip = 1 ]; then skip=0; continue; fi
+      case "$w" in
+        -q|--quiet|--short|--no-short|--recurse|--no-recurse) ;;
+        *'>'*|*'<'*) case "$w" in *'>'|*'<') skip=1 ;; esac ;;
+        -*) block "symbolic-ref flag $w can write a ref; only reading is allowed" ;;
+        *) pos=$((pos+1)) ;;
+      esac
+    done
+    [ "$pos" = 1 ] || block "symbolic-ref is allowed only to read one ref"
+  fi
+  if hasv branch && ! hasv push; then
+    bad=0; allt=0; rd=0; skip=0; np=0; p1=""; allp=""
+    for w in ${words#* branch }; do
+      if [ $skip = 1 ]; then skip=0; continue; fi
+      case "$w" in
+        --forc*) bad=1 ;;
+        --mov*|--cop*|--del*) bad=1; allt=1 ;;
+        --contains|--no-contains|--merged|--no-merged|--points-at|--sort|--format|--abbrev) rd=1; skip=1 ;;
+        --contains*|--no-contains*|--merged*|--no-merged*|--points-at*|--sort*|--format*|--abbrev*|--list|--all|--remotes|--verbose|--show-current|--set-upstream-to*|--unset-upstream|--edit-description|--ignore-case|--column|--no-column|--no-abbrev|--color*|--no-color) rd=1 ;;
+        --*) ;;
+        -*) case "$w" in *[mMcCdD]*) bad=1; allt=1 ;; esac
+            case "$w" in *f*) bad=1 ;; esac
+            case "$w" in *[lavri]*) rd=1 ;; esac
+            case "$w" in -u) rd=1; skip=1 ;; esac ;;
+        *) np=$((np+1)); [ $np = 1 ] && p1=$w; allp="$allp $w" ;;
+      esac
+    done
+    if [ $bad = 1 ] || [ $rd = 0 ]; then
+      chk=$p1; [ $allt = 1 ] && chk=$allp
+      for t in $chk; do is_shadow "$t" && block "branch '$t' is protected or shadows a protected ref; do not create or move it"; done
+    fi
+  fi
+  if hasv tag && ! hasv push; then
+    rd=0; skip=0; p1=""
+    for w in ${words#* tag }; do
+      if [ $skip = 1 ]; then skip=0; continue; fi
+      case "$w" in
+        --message|--file|--local-user|--cleanup) skip=1 ;;
+        -l|--list|-d|--delete|-v|--verify|--contains*|--no-contains*|--merged*|--no-merged*|--points-at*|-n*) rd=1 ;;
+        --*) ;;
+        -[A-Za-z]*[mFu]) skip=1 ;;
+        -*) ;;
+        *) [ -n "$p1" ] || p1=$w ;;
+      esac
+    done
+    if [ $rd = 0 ] && [ -n "$p1" ] && is_shadow "$p1"; then block "tag '$p1' would shadow a protected ref"; fi
+  fi
+  for v in checkout switch worktree; do
+    hasv $v || continue
+    pw=""
+    for w in ${words#* $v }; do
+      case "$pw" in -b|-B|-c|-C|--orphan|--create|--force-create) is_shadow "$w" && block "branch '$w' is protected or shadows a protected ref" ;; esac
+      case "$w" in --*) ;; -[bBcC]?*) is_shadow "${w#-?}" && block "branch '${w#-?}' is protected or shadows a protected ref" ;; esac
+      case "$w" in -*) ;; *) [ "$ctx" = 1 ] && [ "$v" != worktree ] && is_prot "${w#refs/heads/}" && block "no checkout of '$w' when the repo may differ from the hook's (-C, cd)" ;; esac
+      pw=$w
+    done
+  done
+  # worktree writes naming .claude are a human step (list and other reads are fine)
+  case " $words" in *" worktree "*)
+    case "${words#* worktree }" in
+      add\ *|remove\ *|move\ *|prune\ *|lock\ *|unlock\ *|repair\ *|add|remove|move|prune|lock|unlock|repair)
+        printf '%s' "$seg" | grep -qi '\.claude' && block "git worktree add/remove/move/prune/lock/unlock/repair on .claude is a human step" ;;
+    esac ;;
+  esac
+  if hasv fetch || hasv pull; then
+    case " $words" in *" fetch "*) fa=${words#* fetch } ;; *) fa=${words#* pull } ;; esac
+    for w in $fa; do
+      case "$w" in
+        --refmap=?*|--refmap) block "--refmap can write remote-tracking refs" ;;
+        -*) continue ;;
+      esac
+      case "$w" in *:*)
+        d=${w#*:}; dl=$(printf '%s' "$d" | tr 'A-Z' 'a-z')
+        case "$dl" in refs/remotes/*) block "fetch/pull must not write refs/remotes/*" ;; esac
+        case "$d" in *HEAD|*'*'*|*'?'*|*'['*) block "fetch/pull refspec destination '$d' is not allowed" ;; esac
+        is_prot "${d#refs/heads/}" && block "fetch/pull must not write protected branch '$d'" ;;
+      esac
+    done
+  fi
   case " $words" in *" commit "*) for w in $words; do case "$w" in --*) ;; -*n*) block "short flag n on commit skips hooks" ;; esac; done ;; esac
   case " $words" in *" push "*)
     is_prot "$cur" && block "current branch '$cur' is protected; push from a feature branch"
     case "$segn" in *'`'*) block "dynamic push targets (backticks) are not allowed" ;; esac
     after=${words#* push }
+    npos=0
     for w in $after; do
+      case "$w" in -*) ;; *) npos=$((npos+1)) ;; esac
+      case "$w" in *:*) d=${w#*:}; case "$d" in refs/remotes/*|HEAD|@) block "no pushes to '$d'" ;; esac ;; esac
+      [ "$ctx" = 1 ] && case "$w" in HEAD|@|HEAD:*|@:*) block "push HEAD/@ is ambiguous when git runs in another repo (-C, cd); name the branch" ;; esac
       case "$w" in
         --mi*|--de*|--al*|--pr*|-d) block "$w pushes can rewrite or delete protected branches" ;;
         --forc*|+*) block "no force pushes or + refspecs" ;;
@@ -118,7 +230,8 @@ while IFS= read -r seg; do
       esac
       t=${w##*:}; t=${t#refs/heads/}
       is_prot "$t" && block "no pushes to '$t'; use a branch + PR"
-    done ;;
+    done
+    [ "$ctx" = 1 ] && [ "$npos" -lt 2 ] && block "bare push when git runs in another repo (-C, cd): name remote and branch" ;;
   esac
 done < "$tmp"
 set +f
@@ -132,9 +245,25 @@ has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a 
 
 # writes to protected paths from the shell: block-level (.sdlc, .claude, .git, mcp config) and ask-level (CODEOWNERS, .github, AGENTS.md, CLAUDE.md, .cursor)
 # redirects to /dev/null, fd duplication (2>&1) and commit-message payloads are not writes
-nn=$(printf '%s' "$ns" | sed 's#[0-9]*>> */dev/null##g; s#[0-9]*> */dev/null##g; s/[0-9]*>&[0-9-]//g')
+# .claude/worktrees/<name> is an ordinary working tree: replace that prefix with WT so a worktree path is not read as .claude.
+# Whole command left unstripped when paths are ambiguous: a . or .. segment, cd/pushd/popd to a variable, substitution, ~ or -,
+# or tools that print or resolve paths. The name must start with a letter, digit or _ and end at a separator (no globs, no $).
+nos1="(^|[/\\\\[:space:]\"$sq=:])\\.\\.?([/\\\\[:space:]\"$sq;&|)]|\$)"
+nos2="(^|[[:space:];&|(])(cd|pushd|popd)([[:space:]]+[\"$sq]?[\$\`~-]|[[:space:]]*(\$|[;&|]))"
+nos3='dirname|realpath|readlink|PWD|--show-toplevel|--git-common-dir|--git-dir|GIT_DIR|GIT_WORK_TREE'
+wtsed="s#(^|[^A-Za-z0-9_.-])\\.[cC][lL][aA][uU][dD][eE][/\\\\]+[wW][oO][rR][kK][tT][rR][eE][eE][sS][/\\\\]+[A-Za-z0-9_][A-Za-z0-9._-]*([/\\\\\"$sq[:space:];&|)]|\$)#\\1WT\\2#g"
+nz=$ns
+if ! printf '%s' "$ns" | grep -Eq -e "$nos1" -e "$nos2" -e "$nos3"; then
+  i=0
+  while [ $i -lt 10 ]; do
+    nz2=$(printf '%s' "$nz" | sed -E "$wtsed")
+    [ "$nz2" = "$nz" ] && break
+    nz=$nz2; i=$((i+1))
+  done
+fi
+nn=$(printf '%s' "$nz" | sed 's#[0-9]*>> */dev/null##g; s#[0-9]*> */dev/null##g; s/[0-9]*>&[0-9-]//g')
 nnhas() { printf '%s' "$nn" | grep -Eq -- "$1"; }
-wverb='(^|[[:space:];|&(/`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip)([[:space:];|&)`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]* -delete|git([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
+wverb='(^|[[:space:];|&(/`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip)([[:space:];|&)`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]* -delete|git([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
 prot='\.(sdlc|claude|git)([^A-Za-z0-9_-]|$)|\.gitmodules|\.mcp\.json'
 sens='CODEOWNERS|\.github/|AGENTS\.md|CLAUDE\.md|\.cursor'
 if nnhas "(^|[^A-Za-z0-9_.-])\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)|\\.gitmodules|\\.mcp\\.json"; then
