@@ -141,10 +141,55 @@ for c in 'git push -u origin claude/x' 'git push origin HEAD' 'git push origin f
   'sh adapters/platform/github/apply.sh plan' 'python3 tests/x.py' 'echo done' 'sh tests/run-all.sh 2>&1'; do allowed_cmd "$c"; done
 for f in /p/src/app.js /p/docs/readme.md /p/.sdlcx/file /p/src/sdlc.txt /p/.github-notes.txt /p/tests/x.sh; do allowed_file "$f"; done
 [ "$(run '{"tool_name":"Read","tool_input":{"path":"/x"}}')" = 0 ] && ok "other tools: no opinion" || bad "other tools: no opinion"
+# ---- control: protect-sdlc-config (agent worktrees under .claude/worktrees: ordinary work inside one is allowed)
+for f in /p/.claude/worktrees/x/src/a.js .claude/worktrees/x/src/a.js 'C:\p\.claude\worktrees\x\src\a.js'; do allowed_file "$f"; done
+for c in 'git add .claude/worktrees/x/src/a.js' 'git add /p/.claude/worktrees/x/src/a.js' 'git commit -m x .claude/worktrees/x/src/a.js' 'git commit -m x /p/.claude/worktrees/x/src/a.js' \
+  'git status .claude/worktrees/x/src/a.js' 'git status /p/.claude/worktrees/x/src/a.js' 'cd .claude/worktrees/x && npm test > out.txt' 'git -C .claude/worktrees/x checkout -b feat' \
+  'cp a .claude/worktrees/x/src/' 'git worktree list' 'git worktree list --porcelain | grep .claude'; do allowed_cmd "$c"; done
+# ---- control: ask-sensitive-paths (a worktree has its own .claude/agents)
+asks_file /p/.claude/worktrees/x/.claude/agents/a.md
+# ---- control: protect-sdlc-config (protected paths inside a worktree, .. escapes, look-alikes, nesting, case, globs, cd tricks)
+for c in 'echo x > .claude/worktrees/x/.claude/settings.json' 'echo x > .claude/worktrees/x/.claude/hooks/guard.sh' 'echo x > .claude/worktrees/x/.sdlc/config' \
+  'echo x > .claude/worktrees/x/.git/hooks/pre-push' 'cp evil .claude/worktrees/x/.claude/settings.json' 'echo x > /p/.claude/worktrees/x/.claude/settings.json' \
+  'echo x > .claude/worktrees/x/../../settings.json' 'echo x > .claude/worktrees/x/../../hooks/guard.sh' 'echo x > .claude/worktrees/../settings.json' \
+  'echo x > .claude/worktrees/.sdlc/x' 'echo x > .claude/worktrees/x/.claude/worktrees/y/.sdlc/config' 'echo x > .CLAUDE/Worktrees/x/../../settings.json' \
+  'echo x > .claude/worktree*/../settings.json' 'rm .claude/worktree*/x/../../settings.json' \
+  'cd .claude/worktrees/x && cd ../.. && echo x > settings.json' 'cd .claude/worktrees/x && cd "$(dirname "$(dirname "$PWD")")" && echo x > settings.json' \
+  'cd .claude/worktrees/x && echo x > $PWD/../../settings.json' 'cd .claude/worktrees/x && echo x > .sdlc/config'; do blocked_cmd "$c"; done
+for f in /p/.claude/worktrees/x/.claude/settings.json /p/.claude/worktrees/x/.claude/hooks/guard.sh /p/.claude/worktrees/x/.sdlc/config /p/.claude/worktrees/x/.git/hooks/pre-push \
+  /p/.claude/worktrees/x/../../settings.json /p/.claude/worktrees/.sdlc/x /p/.claude/worktrees/x/.claude/worktrees/y/.sdlc/c /p/.CLAUDE/Worktrees/x/../../settings.json \
+  '/p/.claude/worktree*/../settings.json' 'C:\p\.claude\worktrees\x\.sdlc\config' 'C:\p\.claude\worktrees\x\..\..\settings.json' '/p/.claude\worktrees\x\.sdlc\config' \
+  /p/.claude/worktrees/x /p/.claude/worktrees 'C:\p\.claude\worktrees\x' 'C:\p\.claude\worktrees'; do blocked_file "$f"; done
+# ---- control: protect-sdlc-config (worktree add/remove/prune: removing agent worktrees is a human cleanup step)
+for c in 'git worktree remove .claude/worktrees/x' 'git worktree remove --force .claude/worktrees/x' 'git worktree remove /p/.claude/worktrees/x' 'git worktree add .claude/worktrees/y' 'git worktree prune'; do blocked_cmd "$c"; done
+# ---- control: no-direct-push-default (reading refs, fetching and moving feature branches stays allowed)
+for c in 'git symbolic-ref --short HEAD' 'git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null' 'git fetch' 'git fetch origin' 'git fetch --prune origin' \
+  'git fetch origin pull/1/head:pr-1' 'git branch -f claude/x HEAD' 'git branch -m old claude/new' 'git branch --contains main' 'git branch -vv' 'git push -u origin claude/x' \
+  'git push origin HEAD' 'git remote -v'; do allowed_cmd "$c"; done
+# ---- control: no-direct-push-default (ref moves: update-ref, symbolic-ref writes, remote set-head)
+for c in 'git update-ref refs/heads/main HEAD' 'git update-ref refs/remotes/origin/main HEAD' 'git update-ref -d refs/heads/main' 'git update-ref --stdin' 'echo x | git update-ref --stdin' \
+  'git -c core.x=y update-ref refs/heads/main HEAD' 'git --git-dir=.git update-ref refs/heads/main HEAD' 'git update-ref refs/heads/claude/x HEAD' \
+  'git symbolic-ref HEAD refs/heads/main' 'git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/x' 'git symbolic-ref -d refs/remotes/origin/HEAD' \
+  'git symbolic-ref -m why HEAD refs/heads/x' 'git remote set-head origin -a' 'git remote set-head origin x'; do blocked_cmd "$c"; done
+# ---- control: no-direct-push-default (branch/checkout/switch forms that move or shadow a protected ref)
+for c in 'git branch -f main HEAD' 'git branch --force main HEAD' 'git branch --forc master HEAD' 'git branch -M main' 'git branch -M x main' 'git branch -C x main' 'git branch -D main' 'git branch -D master' \
+  'git checkout -B main' 'git branch origin/main HEAD' 'git tag main HEAD' 'git checkout -b origin/main' 'git switch -C main' 'git switch -c origin/main'; do blocked_cmd "$c"; done
+# ---- control: no-direct-push-default (fetch, pull and push refspecs into protected or remote-tracking refs)
+for c in 'git fetch origin +main:main' 'git fetch origin main:main' 'git fetch origin main:refs/remotes/origin/main' 'git fetch . x:main' "git fetch origin '+refs/*:refs/*'" \
+  'git pull origin +main:main' 'git push . HEAD:main' 'git push . HEAD:refs/remotes/origin/main'; do blocked_cmd "$c"; done
+# ---- control: no-direct-push-default (aliases can hide a ref move)
+for c in 'git -c alias.u=update-ref u refs/heads/main HEAD' 'git config alias.u update-ref'; do blocked_cmd "$c"; done
+# ---- control: no-direct-push-default (a worktree via -C or cd is judged by the hook cwd's branch, not the stripped path)
+for c in 'git -C .claude/worktrees/x push' 'git -C .claude/worktrees/x push origin HEAD' 'cd .claude/worktrees/x && git checkout main' 'cd .claude/worktrees/x && git push'; do blocked_cmd "$c"; done
 # ---- control: no-direct-push-default (protected current branch, detected default branch)
 git checkout -q -b main 2>/dev/null; blocked_cmd 'git push origin HEAD'; blocked_cmd 'git push'; blocked_cmd '(git push)'; git checkout -q claude/feature
 git update-ref refs/remotes/origin/develop HEAD; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
 blocked_cmd 'git push origin develop'; allowed_cmd 'git push origin claude/develop-x'
+# the same ref-move forms are blocked for the detected default branch (develop)
+for c in 'git update-ref refs/heads/develop HEAD' 'git branch -f develop HEAD' 'git branch -D develop' 'git branch -M develop' 'git checkout -B develop' 'git switch -C develop' \
+  'git branch origin/develop HEAD' 'git tag develop HEAD' 'git checkout -b origin/develop' 'git fetch origin +develop:develop' 'git fetch origin develop:refs/remotes/origin/develop' \
+  'git fetch . x:develop' 'git push . HEAD:develop' 'git push . HEAD:refs/remotes/origin/develop' 'cd .claude/worktrees/x && git checkout develop'; do blocked_cmd "$c"; done
+allowed_cmd 'git branch -f claude/develop-x HEAD'
 # ---- control: team-spawn-rules (spawn.sh with the kit's core/team definitions)
 SP="$root/adapters/agent/claude-code/spawn.sh"
 spawn_json() { printf '{"tool_name":"Agent","agent_id":"a1","agent_type":"%s","tool_input":{"description":"x","prompt":"%s"%s}}' "$1" "$3" "${2:+,\"subagent_type\":\"$2\"}"; }
