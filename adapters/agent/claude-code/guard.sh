@@ -64,7 +64,8 @@ sq="'"
 printf '%s' "$n" | grep -Eq "\\\$${sq}[^${sq}]*\\\\" && block "\$'...' escapes are not allowed in commands"
 def=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')
 cur=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
-is_prot() { for b in main master $def; do [ "$1" = "$b" ] && return 0; done; return 1; }
+# names compare case-insensitively (case-insensitive file systems and ref stores)
+is_prot() { x=$(printf '%s' "$1" | tr 'A-Z' 'a-z'); for b in main master $def; do [ "$x" = "$(printf '%s' "$b" | tr 'A-Z' 'a-z')" ] && return 0; done; return 1; }
 # strip_msg: replace commit-message payloads with MSG so their words are not read as flags, targets or paths.
 # Quote-aware, and only inside a simple command whose first two words are exactly git commit or git tag (global
 # options before the verb, e.g. --namespace/--work-tree, could swallow words and make the payload the real verb) and has no push.
@@ -106,7 +107,7 @@ printf '%s\n' "$ns" | awk '{ gsub(/&&|\|\||[;|&]/, "\n"); print }' > "$tmp"
 
 # is_shadow NAME: a ref name that must not be created or moved by an agent (protected branch, HEAD, origin/*, refs/*);
 # git resolves tags before heads before remotes, so such a branch or tag would shadow the refs spawn.sh and the guard read
-is_shadow() { t=${1#refs/heads/}; is_prot "$t" && return 0; case "$t" in HEAD|@|origin/*|refs/*) return 0 ;; esac; return 1; }
+is_shadow() { t=$(printf '%s' "$1" | tr 'A-Z' 'a-z'); t=${t#refs/heads/}; is_prot "$t" && return 0; case "$t" in head|@|origin/*|refs/*) return 0 ;; esac; return 1; }
 set -f
 cdseen=0
 while IFS= read -r seg; do
@@ -125,7 +126,7 @@ while IFS= read -r seg; do
   case " $words" in *" -C"*|*" --git-dir"*|*" --work-tree"*|*" GIT_DIR="*|*" GIT_WORK_TREE="*) ctx=1 ;; esac
   [ "$cdseen" = 1 ] && ctx=1
   # aliases can hide any git verb
-  for w in $words; do case "$w" in alias.*|-calias.*|--config-env=alias.*) block "git aliases cannot be set from the shell" ;; esac; done
+  for w in $words; do case "$(printf '%s' "$w" | tr 'A-Z' 'a-z')" in alias.*|-calias.*|--config-env=alias.*) block "git aliases cannot be set from the shell" ;; esac; done
   # ref moves: update-ref in any form, remote set-head
   hasv update-ref && block "update-ref moves refs directly; ask a human"
   hasv set-head && block "remote set-head changes origin/HEAD; a human runs it"
@@ -172,7 +173,7 @@ while IFS= read -r seg; do
         --message|--file|--local-user|--cleanup) skip=1 ;;
         -l|--list|-d|--delete|-v|--verify|--contains*|--no-contains*|--merged*|--no-merged*|--points-at*|-n*) rd=1 ;;
         --*) ;;
-        -[A-Za-z]*[mFu]) skip=1 ;;
+        -m|-F|-u|-[A-Za-z]*[mFu]) skip=1 ;;
         -*) ;;
         *) [ -n "$p1" ] || p1=$w ;;
       esac
@@ -192,8 +193,10 @@ while IFS= read -r seg; do
   # worktree writes naming .claude are a human step (list and other reads are fine)
   case " $words" in *" worktree "*)
     case "${words#* worktree }" in
-      add\ *|remove\ *|move\ *|prune\ *|lock\ *|unlock\ *|repair\ *|add|remove|move|prune|lock|unlock|repair)
-        printf '%s' "$seg" | grep -qi '\.claude' && block "git worktree add/remove/move/prune/lock/unlock/repair on .claude is a human step" ;;
+      remove\ *|move\ *|prune\ *|lock\ *|unlock\ *|repair\ *|remove|move|prune|lock|unlock|repair)
+        block "git worktree remove/move/prune/lock/unlock/repair is a human step" ;;
+      add\ *|add)
+        printf '%s' "$seg" | grep -qi '\.claude' && block "git worktree add on .claude is a human step" ;;
     esac ;;
   esac
   if hasv fetch || hasv pull; then
@@ -206,6 +209,7 @@ while IFS= read -r seg; do
       case "$w" in *:*)
         d=${w#*:}; dl=$(printf '%s' "$d" | tr 'A-Z' 'a-z')
         case "$dl" in refs/remotes/*) block "fetch/pull must not write refs/remotes/*" ;; esac
+        case "$dl" in refs/tags/*) is_shadow "${dl#refs/tags/}" && block "fetch/pull must not write a tag named like a protected ref" ;; esac
         case "$d" in *HEAD|*'*'*|*'?'*|*'['*) block "fetch/pull refspec destination '$d' is not allowed" ;; esac
         is_prot "${d#refs/heads/}" && block "fetch/pull must not write protected branch '$d'" ;;
       esac
@@ -250,10 +254,11 @@ has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a 
 # or tools that print or resolve paths. The name must start with a letter, digit or _ and end at a separator (no globs, no $).
 nos1="(^|[/\\\\[:space:]\"$sq=:])\\.\\.?([/\\\\[:space:]\"$sq;&|)]|\$)"
 nos2="(^|[[:space:];&|(])(cd|pushd|popd)([[:space:]]+[\"$sq]?[\$\`~-]|[[:space:]]*(\$|[;&|]))"
+nos4='[{}*?[]'
 nos3='dirname|realpath|readlink|PWD|--show-toplevel|--git-common-dir|--git-dir|GIT_DIR|GIT_WORK_TREE'
 wtsed="s#(^|[^A-Za-z0-9_.-])\\.[cC][lL][aA][uU][dD][eE][/\\\\]+[wW][oO][rR][kK][tT][rR][eE][eE][sS][/\\\\]+[A-Za-z0-9_][A-Za-z0-9._-]*([/\\\\\"$sq[:space:];&|)]|\$)#\\1WT\\2#g"
 nz=$ns
-if ! printf '%s' "$ns" | grep -Eq -e "$nos1" -e "$nos2" -e "$nos3"; then
+if ! printf '%s' "$ns" | grep -Eq -e "$nos1" -e "$nos2" -e "$nos3" -e "$nos4"; then
   i=0
   while [ $i -lt 10 ]; do
     nz2=$(printf '%s' "$nz" | sed -E "$wtsed")
@@ -263,16 +268,19 @@ if ! printf '%s' "$ns" | grep -Eq -e "$nos1" -e "$nos2" -e "$nos3"; then
 fi
 nn=$(printf '%s' "$nz" | sed 's#[0-9]*>> */dev/null##g; s#[0-9]*> */dev/null##g; s/[0-9]*>&[0-9-]//g')
 nnhas() { printf '%s' "$nn" | grep -Eq -- "$1"; }
+nnhasi() { printf '%s' "$nn" | grep -Eqi -- "$1"; }
+# a write verb aimed at a bare worktree root (WT, not followed by /): removing or moving the worktree itself is a human step
+nnhas "(^|[[:space:];|&(])(rm|mv|cp|ln|chmod|chown|truncate|rsync|unlink|tar|unzip)([[:space:]][^;&|]*)?[[:space:]\"$sq=]WT([[:space:]\"$sq)]|\$)" && block "write to a bare worktree root; worktree removal and moves are a human step"
 wverb='(^|[[:space:];|&(/`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip)([[:space:];|&)`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]* -delete|git([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
 prot='\.(sdlc|claude|git)([^A-Za-z0-9_-]|$)|\.gitmodules|\.mcp\.json'
 sens='CODEOWNERS|\.github/|AGENTS\.md|CLAUDE\.md|\.cursor'
-if nnhas "(^|[^A-Za-z0-9_.-])\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)|\\.gitmodules|\\.mcp\\.json"; then
-  if nnhas "$wverb" || nnhas ">[>|]?[[:space:]]*[^[:space:]|;&]*($prot)" || { nnhas "(cd|pushd)[[:space:]]+[^[:space:];&|]*\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)" && nnhas '>'; }; then
+if nnhasi "(^|[^A-Za-z0-9_.-])\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)|\\.gitmodules|\\.mcp\\.json"; then
+  if nnhas "$wverb" || nnhasi ">[>|]?[[:space:]]*[^[:space:]|;&]*($prot)" || { nnhasi "(cd|pushd)[[:space:]]+[^[:space:];&|]*\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)" && nnhas '>'; }; then
     block "possible write to a protected path (.sdlc, .claude, .git, mcp config) from the shell; ask a human"
   fi
 fi
-if nnhas "$sens"; then
-  if nnhas "$wverb" || nnhas ">[>|]?[[:space:]]*[^[:space:]|;&]*($sens)"; then
+if nnhasi "$sens"; then
+  if nnhas "$wverb" || nnhasi ">[>|]?[[:space:]]*[^[:space:]|;&]*($sens)"; then
     ask "Shell command may modify a sensitive file (CODEOWNERS, .github, AGENTS.md, CLAUDE.md, .cursor). A human must approve."
   fi
 fi

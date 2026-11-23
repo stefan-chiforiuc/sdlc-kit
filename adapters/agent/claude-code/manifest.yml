@@ -17,6 +17,7 @@ controls:
 limits:
   - hook parses command text; script interpreters writing files indirectly (python script.py), aliases, other API clients, symlinks and env tricks can evade it. Server-side rules are the gate.
   - command text inside quotes is matched too, so echo "git push origin main" or a commit message naming a forbidden flag is blocked (false positive)
+  - ref rules are partial: remote redirection (git remote set-url, remote.*.url config, url.*.insteadOf) and moving a checked-out protected branch (reset --hard, commit, merge on main) are not blocked
   - a crashing hook only blocks when settings set onFailure=block (needs a recent Claude Code; template sets it)
   - user settings, --settings flags and managed settings can override project hooks; check cannot see them. Use managed settings for org enforcement.
   - the block path was confirmed live once in a real session; the ask path and the rest were tested with sample hook JSON only

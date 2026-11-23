@@ -162,6 +162,11 @@ for f in /p/.claude/worktrees/x/.claude/settings.json /p/.claude/worktrees/x/.cl
   /p/.claude/worktrees/x /p/.claude/worktrees 'C:\p\.claude\worktrees\x' 'C:\p\.claude\worktrees'; do blocked_file "$f"; done
 # ---- control: protect-sdlc-config (worktree add/remove/prune: removing agent worktrees is a human cleanup step)
 for c in 'git worktree remove .claude/worktrees/x' 'git worktree remove --force .claude/worktrees/x' 'git worktree remove /p/.claude/worktrees/x' 'git worktree add .claude/worktrees/y' 'git worktree prune'; do blocked_cmd "$c"; done
+# remove/move/lock/unlock/repair/prune are blocked outright (git matches the last path component); add is blocked when it names .claude
+for c in 'git worktree remove x' 'git worktree move x y' 'git worktree lock x' 'git worktree unlock x' 'git worktree repair' 'git -C r worktree prune' \
+  'rm -rf .claude/worktrees/x' 'mv .claude/worktrees/x y' 'cp -r a .claude/worktrees/x' \
+  'tee .claude/worktrees/x/{..,q}/{..,q}/settings.json < f' 'tee .claude/worktrees/x/.{.,}/.{.,}/settings.json < f' 'echo x > .claude/worktrees/x/?/settings.json'; do blocked_cmd "$c"; done
+for c in 'git worktree add ../wt claude/x' 'cd .claude/worktrees/x && rm foo' 'rm .claude/worktrees/x/foo'; do allowed_cmd "$c"; done
 # ---- control: no-direct-push-default (reading refs, fetching and moving feature branches stays allowed)
 for c in 'git symbolic-ref --short HEAD' 'git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null' 'git fetch' 'git fetch origin' 'git fetch --prune origin' \
   'git fetch origin pull/1/head:pr-1' 'git branch -f claude/x HEAD' 'git branch -m old claude/new' 'git branch --contains main' 'git branch -vv' 'git push -u origin claude/x' \
@@ -173,12 +178,16 @@ for c in 'git update-ref refs/heads/main HEAD' 'git update-ref refs/remotes/orig
   'git symbolic-ref -m why HEAD refs/heads/x' 'git remote set-head origin -a' 'git remote set-head origin x'; do blocked_cmd "$c"; done
 # ---- control: no-direct-push-default (branch/checkout/switch forms that move or shadow a protected ref)
 for c in 'git branch -f main HEAD' 'git branch --force main HEAD' 'git branch --forc master HEAD' 'git branch -M main' 'git branch -M x main' 'git branch -C x main' 'git branch -D main' 'git branch -D master' \
-  'git checkout -B main' 'git branch origin/main HEAD' 'git tag main HEAD' 'git checkout -b origin/main' 'git switch -C main' 'git switch -c origin/main'; do blocked_cmd "$c"; done
+  'git checkout -B main' 'git branch origin/main HEAD' 'git tag main HEAD' 'git checkout -b origin/main' 'git switch -C main' 'git switch -c origin/main' \
+  'git tag -m msg main' 'git tag -F f main HEAD' 'git tag -u k main' 'git branch -f Main HEAD' 'git tag MASTER'; do blocked_cmd "$c"; done
+allowed_cmd 'git tag -m msg v1.0'
 # ---- control: no-direct-push-default (fetch, pull and push refspecs into protected or remote-tracking refs)
 for c in 'git fetch origin +main:main' 'git fetch origin main:main' 'git fetch origin main:refs/remotes/origin/main' 'git fetch . x:main' "git fetch origin '+refs/*:refs/*'" \
-  'git pull origin +main:main' 'git push . HEAD:main' 'git push . HEAD:refs/remotes/origin/main'; do blocked_cmd "$c"; done
+  'git pull origin +main:main' 'git push . HEAD:main' 'git push . HEAD:refs/remotes/origin/main' \
+  'git fetch origin x:refs/tags/main' 'git fetch origin x:refs/tags/HEAD' 'git fetch origin x:Main'; do blocked_cmd "$c"; done
+allowed_cmd 'git fetch origin x:refs/tags/v1'
 # ---- control: no-direct-push-default (aliases can hide a ref move)
-for c in 'git -c alias.u=update-ref u refs/heads/main HEAD' 'git config alias.u update-ref'; do blocked_cmd "$c"; done
+for c in 'git -c alias.u=update-ref u refs/heads/main HEAD' 'git config alias.u update-ref' 'git -c Alias.u=update-ref u refs/heads/x HEAD'; do blocked_cmd "$c"; done
 # ---- control: no-direct-push-default (a worktree via -C or cd is judged by the hook cwd's branch, not the stripped path)
 for c in 'git -C .claude/worktrees/x push' 'git -C .claude/worktrees/x push origin HEAD' 'cd .claude/worktrees/x && git checkout main' 'cd .claude/worktrees/x && git push'; do blocked_cmd "$c"; done
 # ---- control: no-direct-push-default (protected current branch, detected default branch)
