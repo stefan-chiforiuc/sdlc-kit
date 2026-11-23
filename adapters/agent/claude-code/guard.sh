@@ -251,12 +251,12 @@ has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a 
 # redirects to /dev/null, fd duplication (2>&1) and commit-message payloads are not writes
 # .claude/worktrees/<name> is an ordinary working tree: replace that prefix with WT so a worktree path is not read as .claude.
 # Whole command left unstripped when paths are ambiguous: a . or .. segment, cd/pushd/popd to a variable, substitution, ~ or -,
-# or tools that print or resolve paths. The name must start with a letter, digit or _ and end at a separator (no globs, no $).
+# or tools that print or resolve paths. Only a path inside the worktree (a child character after the slash) is stripped; a bare root stays .claude and is protected.
 nos1="(^|[/\\\\[:space:]\"$sq=:])\\.\\.?([/\\\\[:space:]\"$sq;&|)]|\$)"
 nos2="(^|[[:space:];&|(])(cd|pushd|popd)([[:space:]]+[\"$sq]?[\$\`~-]|[[:space:]]*(\$|[;&|]))"
 nos4='[{}*?[]'
 nos3='dirname|realpath|readlink|PWD|--show-toplevel|--git-common-dir|--git-dir|GIT_DIR|GIT_WORK_TREE'
-wtsed="s#(^|[^A-Za-z0-9_.-])\\.[cC][lL][aA][uU][dD][eE][/\\\\]+[wW][oO][rR][kK][tT][rR][eE][eE][sS][/\\\\]+[A-Za-z0-9_][A-Za-z0-9._-]*([/\\\\\"$sq[:space:];&|)]|\$)#\\1WT\\2#g"
+wtsed="s#(^|[^A-Za-z0-9_.-])\\.[cC][lL][aA][uU][dD][eE][/\\\\]+[wW][oO][rR][kK][tT][rR][eE][eE][sS][/\\\\]+[A-Za-z0-9_][A-Za-z0-9._-]*[/\\\\]+([^/\\\\\"$sq[:space:];&|)])#\\1WT/\\2#g"
 nz=$ns
 if ! printf '%s' "$ns" | grep -Eq -e "$nos1" -e "$nos2" -e "$nos3" -e "$nos4"; then
   i=0
@@ -269,9 +269,6 @@ fi
 nn=$(printf '%s' "$nz" | sed 's#[0-9]*>> */dev/null##g; s#[0-9]*> */dev/null##g; s/[0-9]*>&[0-9-]//g')
 nnhas() { printf '%s' "$nn" | grep -Eq -- "$1"; }
 nnhasi() { printf '%s' "$nn" | grep -Eqi -- "$1"; }
-# a write verb aimed at a bare worktree root (WT, not followed by /): removing or moving the worktree itself is a human step
-nnhas "(^|[[:space:];|&(])(rm|mv|cp|ln|chmod|chown|truncate|rsync|unlink|tar|unzip)([[:space:]][^;&|]*)?[[:space:]\"$sq=]WT/*([[:space:]\"$sq)]|\$)" && block "write to a bare worktree root; worktree removal and moves are a human step"
-nnhas "(^|[[:space:];|&(])find([[:space:]][^;&|]*)?[[:space:]\"$sq]WT/*[[:space:]]([^;&|]*[[:space:]])?-delete" && block "find -delete on a bare worktree root; worktree removal is a human step"
 wverb='(^|[[:space:];|&(/`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip)([[:space:];|&)`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]* -delete|git([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
 prot='\.(sdlc|claude|git)([^A-Za-z0-9_-]|$)|\.gitmodules|\.mcp\.json'
 sens='CODEOWNERS|\.github/|AGENTS\.md|CLAUDE\.md|\.cursor'
