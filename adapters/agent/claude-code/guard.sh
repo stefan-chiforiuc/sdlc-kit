@@ -173,7 +173,7 @@ while IFS= read -r seg; do
         --message|--file|--local-user|--cleanup) skip=1 ;;
         -l|--list|-d|--delete|-v|--verify|--contains*|--no-contains*|--merged*|--no-merged*|--points-at*|-n*) rd=1 ;;
         --*) ;;
-        -m|-F|-u|-[A-Za-z]*[mFu]) skip=1 ;;
+        -[A-Za-z]*) a=${w#-}; case "$a" in *[mFu]*) [ -n "${a#*[mFu]}" ] || skip=1 ;; esac ;; # first m/F/u takes the next word only if last in the cluster
         -*) ;;
         *) [ -n "$p1" ] || p1=$w ;;
       esac
@@ -270,7 +270,8 @@ nn=$(printf '%s' "$nz" | sed 's#[0-9]*>> */dev/null##g; s#[0-9]*> */dev/null##g;
 nnhas() { printf '%s' "$nn" | grep -Eq -- "$1"; }
 nnhasi() { printf '%s' "$nn" | grep -Eqi -- "$1"; }
 # a write verb aimed at a bare worktree root (WT, not followed by /): removing or moving the worktree itself is a human step
-nnhas "(^|[[:space:];|&(])(rm|mv|cp|ln|chmod|chown|truncate|rsync|unlink|tar|unzip)([[:space:]][^;&|]*)?[[:space:]\"$sq=]WT([[:space:]\"$sq)]|\$)" && block "write to a bare worktree root; worktree removal and moves are a human step"
+nnhas "(^|[[:space:];|&(])(rm|mv|cp|ln|chmod|chown|truncate|rsync|unlink|tar|unzip)([[:space:]][^;&|]*)?[[:space:]\"$sq=]WT/*([[:space:]\"$sq)]|\$)" && block "write to a bare worktree root; worktree removal and moves are a human step"
+nnhas "(^|[[:space:];|&(])find([[:space:]][^;&|]*)?[[:space:]\"$sq]WT/*[[:space:]]([^;&|]*[[:space:]])?-delete" && block "find -delete on a bare worktree root; worktree removal is a human step"
 wverb='(^|[[:space:];|&(/`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip)([[:space:];|&)`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]* -delete|git([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
 prot='\.(sdlc|claude|git)([^A-Za-z0-9_-]|$)|\.gitmodules|\.mcp\.json'
 sens='CODEOWNERS|\.github/|AGENTS\.md|CLAUDE\.md|\.cursor'
