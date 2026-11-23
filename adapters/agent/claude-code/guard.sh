@@ -252,7 +252,7 @@ has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a 
 # .claude/worktrees/<name> is an ordinary working tree: replace that prefix with WT so a worktree path is not read as .claude.
 # Whole command left unstripped when paths are ambiguous: a . or .. segment, cd/pushd/popd to a variable, substitution, ~ or -,
 # or tools that print or resolve paths. Only a path inside the worktree (a child character after the slash) is stripped; a bare root stays .claude and is protected.
-nos1="(^|[/\\\\[:space:]\"$sq=:])\\.\\.?([/\\\\[:space:]\"$sq;&|)]|\$)"
+nos1="(^|[^A-Za-z0-9_.-])\\.\\.?([^A-Za-z0-9_.-]|\$)"   # any non-name char bounds a . or .. segment (incl. < > \` redirects)
 nos2="(^|[[:space:];&|(])(cd|pushd|popd)([[:space:]]+[\"$sq]?[\$\`~-]|[[:space:]]*(\$|[;&|]))"
 nos4='[{}*?[]'
 nos3='dirname|realpath|readlink|PWD|--show-toplevel|--git-common-dir|--git-dir|GIT_DIR|GIT_WORK_TREE'

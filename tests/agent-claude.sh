@@ -144,7 +144,7 @@ for f in /p/src/app.js /p/docs/readme.md /p/.sdlcx/file /p/src/sdlc.txt /p/.gith
 # ---- control: protect-sdlc-config (agent worktrees under .claude/worktrees: ordinary work inside one is allowed)
 for f in /p/.claude/worktrees/x/src/a.js .claude/worktrees/x/src/a.js 'C:\p\.claude\worktrees\x\src\a.js'; do allowed_file "$f"; done
 for c in 'git add .claude/worktrees/x/src/a.js' 'git add /p/.claude/worktrees/x/src/a.js' 'git commit -m x .claude/worktrees/x/src/a.js' 'git commit -m x /p/.claude/worktrees/x/src/a.js' \
-  'git status .claude/worktrees/x/src/a.js' 'git status /p/.claude/worktrees/x/src/a.js' 'cd .claude/worktrees/x && npm test > out.txt' 'git -C .claude/worktrees/x checkout -b feat' \
+  'git status .claude/worktrees/x/src/a.js' 'git status /p/.claude/worktrees/x/src/a.js' 'find .claude/worktrees/x -name a' \
   'cp a .claude/worktrees/x/src/' 'git worktree list' 'git worktree list --porcelain | grep .claude'; do allowed_cmd "$c"; done
 # ---- control: ask-sensitive-paths (a worktree has its own .claude/agents)
 asks_file /p/.claude/worktrees/x/.claude/agents/a.md
@@ -162,15 +162,16 @@ for f in /p/.claude/worktrees/x/.claude/settings.json /p/.claude/worktrees/x/.cl
   /p/.claude/worktrees/x /p/.claude/worktrees 'C:\p\.claude\worktrees\x' 'C:\p\.claude\worktrees'; do blocked_file "$f"; done
 # ---- control: protect-sdlc-config (worktree add/remove/prune: removing agent worktrees is a human cleanup step)
 for c in 'git worktree remove .claude/worktrees/x' 'git worktree remove --force .claude/worktrees/x' 'git worktree remove /p/.claude/worktrees/x' 'git worktree add .claude/worktrees/y' 'git worktree prune'; do blocked_cmd "$c"; done
-# a bare root keeps the .claude protection, so even 'find x -name a' (a read) blocks: accepted false positive
+# a bare root keeps the .claude protection: cd/-C into it plus a write blocks (writers run inside their worktree with relative paths); find without -delete is a read and stays allowed
 # remove/move/lock/unlock/repair/prune are blocked outright (git matches the last path component); add is blocked when it names .claude
 for c in 'git worktree remove x' 'git worktree move x y' 'git worktree lock x' 'git worktree unlock x' 'git worktree repair' 'git -C r worktree prune' \
   'rm -rf .claude/worktrees/x' 'mv .claude/worktrees/x y' 'cp -r a .claude/worktrees/x' 'rm -rf .claude/worktrees/x/' 'mv .claude/worktrees/x/ y' 'find .claude/worktrees/x -delete' \
   'rm -rf .claude/worktrees/x;true' 'rm -rf .claude/worktrees/x/;true' 'rm -rf .claude/worktrees/x&&true' 'rm -rf .claude/worktrees/x|cat' 'rm -rf .claude/worktrees/x\' \
   'rm -rf ".claude/worktrees/x"' 'find ".claude/worktrees/x" -delete' "find '.claude/worktrees/x/' -delete" \
-  'find .claude/worktrees/x -name a' \
+  'cd .claude/worktrees/x && npm test > out.txt' 'git -C .claude/worktrees/x checkout -b feat' 'cd .claude/worktrees/x && rm foo' \
+  'chmod -R 000 .claude/worktrees/x/..</dev/null' 'find .claude/worktrees/x/..>/dev/null -delete' 'echo x >.claude/worktrees/x/..`true`/settings.json' \
   'tee .claude/worktrees/x/{..,q}/{..,q}/settings.json < f' 'tee .claude/worktrees/x/.{.,}/.{.,}/settings.json < f' 'echo x > .claude/worktrees/x/?/settings.json'; do blocked_cmd "$c"; done
-for c in 'git worktree add ../wt claude/x' 'cd .claude/worktrees/x && rm foo' 'rm .claude/worktrees/x/foo' 'rm -rf .claude/worktrees/x/build'; do allowed_cmd "$c"; done
+for c in 'git worktree add ../wt claude/x' 'rm .claude/worktrees/x/foo' 'rm -rf .claude/worktrees/x/build'; do allowed_cmd "$c"; done
 # ---- control: no-direct-push-default (reading refs, fetching and moving feature branches stays allowed)
 for c in 'git symbolic-ref --short HEAD' 'git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null' 'git fetch' 'git fetch origin' 'git fetch --prune origin' \
   'git fetch origin pull/1/head:pr-1' 'git branch -f claude/x HEAD' 'git branch -m old claude/new' 'git branch --contains main' 'git branch -vv' 'git push -u origin claude/x' \
