@@ -148,7 +148,9 @@ while IFS= read -r seg; do
     for w in $ca; do
       [ $sk = 1 ] && { sk=0; continue; }   # value of a value-taking option is not a verb or key
       case "$w" in
-        --comment|-f|--file|--blob|--default|--type|-t|--value) sk=1 ;;
+        --comment=*) wr=1 ;;   # git accepts a comment only on writes
+        --comment) wr=1; sk=1 ;;
+        -f|--file|--blob|--default|--type|-t|--value) sk=1 ;;
         --get|--get-all|--get-regexp|--get-urlmatch|-l|--list) rd=1 ;;
         --add|--replace-all|--unset|--unset-all|--rename-section|--remove-section|--) wr=1 ;;
         -e|--edit) block "git config --edit is not allowed; ask a human" ;;
@@ -281,7 +283,8 @@ has 'core\.hookspath|GIT_CONFIG' && block "do not change git hook configuration 
 has 'gh +pr +merge|gh +pr +review[^|;&]*( --a| -[A-Za-z]*a)|pulls/[0-9]+/(merge|reviews)' && block "agents cannot merge or approve"
 has 'gh +api[^|;&]*graphql[^|;&]*(mergePullRequest|addPullRequestReview|enablePullRequestAutoMerge|approve)' && block "agents cannot merge or approve (GraphQL)"
 if has '(gh +api|curl|wget)[^|;&]*(rulesets|/protection|/environments)' && has '(-X|--request|--method)[ =]*(PUT|PATCH|POST|DELETE)| -[fFdT]| --(data|field|raw-field|input|json|upload-file)'; then block "agents cannot change rulesets, branch protection or deployment environments"; fi
-has '(pwsh|powershell)(\.exe)?[^|;&]*[[:space:]](-|/){1,2}(e|ec|en[a-z]*)[[:space:]:]+["'\'']?([A-Za-z0-9+/]{16,}={0,2}|[$`])' && block "encoded PowerShell commands are not allowed"
+has '(pwsh|powershell)(\.exe)?[^|;&]*[[:space:]]["'\'']?(-|/){1,2}(e|ec|en[a-z]*)["'\'']?[[:space:]:]+["'\'']?([A-Za-z0-9+/]{16,}={0,2}|[$`])' && block "encoded PowerShell commands are not allowed"
+has '(pwsh|powershell)(\.exe)?[^|;&]*(–|—|―)' && block "pwsh/powershell with a Unicode dash (en, em, horizontal bar) is not allowed: it can hide -EncodedCommand"
 has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a human admin runs apply"
 
 # writes to protected paths from the shell: block-level (.sdlc, .claude, .git, mcp config) and ask-level (CODEOWNERS, .github, AGENTS.md, CLAUDE.md, .cursor)
@@ -308,9 +311,9 @@ nnhas() { printf '%s' "$nn" | grep -Eq -- "$1"; }
 nnhasi() { printf '%s' "$nn" | grep -Eqi -- "$1"; }
 wverb='(^|[[:space:];|&(/\\"'\''`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip|xcopy|robocopy)(\.exe)?([[:space:];|&)"'\''`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]*[[:space:]]["'\'']?-(delete|fprint|fls)|git(\.exe)?([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
 # PowerShell/cmd writers (mklink, cmdlets, .NET file calls) always count; short aliases only when pwsh/powershell/cmd is named
-pscmd='(^|[^A-Za-z0-9_-])(set-content|add-content|out-file|new-item|copy-item|move-item|remove-item|rename-item|clear-content|tee-object|invoke-webrequest|iwr|export-[a-z]+|expand-archive|set-item|-outfile|mklink|fsutil|\[(system\.)?io\.(file|directory)\])([^A-Za-z0-9_-]|$)'
+pscmd='(^|[^A-Za-z0-9_-])(set-content|add-content|out-file|new-item|copy-item|move-item|remove-item|rename-item|clear-content|tee-object|invoke-webrequest|export-[a-z]+|expand-archive|set-item|-outfile|mklink|fsutil|\[(system\.)?io\.(file|directory)\])([^A-Za-z0-9_-]|$)'
 pshost='(^|[^A-Za-z0-9_-])(pwsh|powershell|cmd)(\.exe)?([^A-Za-z0-9_-]|$)'
-psal='(^|[[:space:];|&({`'\''"\\])(sc|ac|ni|ri|rni|mi|cpi|clc|del|erase|rd|ren|move|copy|md)(\.exe)?([[:space:];|&)}`'\''"]|$)'
+psal='(^|[[:space:];|&({`'\''"\\])(sc|ac|ni|iwr|ri|rni|mi|cpi|clc|del|erase|rd|ren|move|copy|md)(\.exe)?([[:space:];|&)}`'\''"]|$)'
 # any write verb, matched case-insensitively
 wr() { nnhasi "$wverb" || nnhasi "$pscmd" || { nnhasi "$pshost" && nnhasi "$psal"; }; }
 prot='\.(sdlc|claude|git)([^A-Za-z0-9_-]|$)|\.gitmodules|\.mcp\.json|gitconfig|[/\\]git[/\\]config'
