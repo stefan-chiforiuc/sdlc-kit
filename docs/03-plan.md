@@ -33,4 +33,4 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 - Break-glass: confirm follow-up window (3 working days) and who may be on the list.
 - Which stack presets (if any) beyond core, and when?
 - Pin policy for third-party actions/tools (SHA pinning, update cadence).
-- Next guard item: spawn.sh reads full refs with `--no-replace-objects`; block remote redirection (`remote set-url|add|rename`, `remote.*`/`url.*.insteadOf` config); mklink/PowerShell writers as write verbs; case-insensitive shell matching beyond protected paths; `find -fprint/-fprintf/-fls` as writes; runtime-built paths (`$D` = `..`).
+- Guard follow-ups (human): X1 quote/backslash splitting of verbs and paths (`r''m`, `.s''dlc`); X2 PowerShell tool unhooked (settings match only Bash; verify, then wire); X3 exfiltration by `git push <url> <branch>`.
