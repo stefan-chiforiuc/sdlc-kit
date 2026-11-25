@@ -297,6 +297,7 @@ spawn_no developer tester   # the real team is back after the undo steps
 # rework 1: non-vacuous on the fallback path (no origin/HEAD): the old short-name lookup resolved refs/<name> before refs/heads/<name>
 oh_t=$(git symbolic-ref refs/remotes/origin/HEAD); git symbolic-ref -d refs/remotes/origin/HEAD >/dev/null
 git update-ref "refs/$defb" perm; t_check; git update-ref -d "refs/$defb"
+# regression only: the old code also passes the remotes/origin/develop case (origin/HEAD resolved it unambiguously)
 git branch -q remotes/origin/develop perm; git symbolic-ref refs/remotes/origin/HEAD "$oh_t"; t_check; git branch -q -D remotes/origin/develop
 spawn_no developer tester
 # installed: .sdlc/team (guard-protected) takes precedence over the committed copy
