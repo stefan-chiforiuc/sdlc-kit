@@ -133,18 +133,22 @@ while IFS= read -r seg; do
   # remote redirection poisons refs/remotes/* and push targets: remote add|rename|remove|set-url|set-branches, git config / -c / --config-env
   # on remote.*, url.*, include*, branch.*, push.default, help.autocorrect. Lowercased: config keys are case-insensitive, so -C reads as -c.
   wl=$(printf '%s' "$words" | tr 'A-Z' 'a-z')
-  pw=""
+  pw=""; rs=0
   for w in $wl; do
     case "$pw" in -c|--config-env) w2=$w ;; *) w2="" ;; esac
     case "$w" in -c?*) w2=${w#-c} ;; --config-env=*) w2=${w#--config-env=} ;; esac
     case "$w2" in remote.*|url.*|include.*|includeif.*|push.default*|branch.*.remote*|branch.*.pushremote*|branch.*.merge*|help.autocorrect*) block "git -c/--config-env on remote, url, include, push or autocorrect settings is not allowed; ask a human" ;; esac
-    case "$pw:$w" in remote:add|remote:rename|remote:remove|remote:rm|remote:set-url|remote:set-branches) block "remote add/rename/remove/set-url/set-branches redirects remotes; a human does it" ;; esac
-    case "$w" in -v|--verbose) ;; *) pw=$w ;; esac
+    [ "$rs" = 1 ] && case "$w" in add|rename|remove|rm|set-url|set-branches) block "remote add/rename/remove/set-url/set-branches redirects remotes; a human does it" ;; esac
+    [ "$w" = remote ] && rs=1
+    pw=$w
   done
   case " $wl" in *" config "*)
     ca=${wl#* config }; fw=""; rd=0; wr=0
+    sk=0
     for w in $ca; do
+      [ $sk = 1 ] && { sk=0; continue; }   # value of a value-taking option is not a verb or key
       case "$w" in
+        --comment|-f|--file|--blob|--default|--type|-t|--value) sk=1 ;;
         --get|--get-all|--get-regexp|--get-urlmatch|-l|--list) rd=1 ;;
         --add|--replace-all|--unset|--unset-all|--rename-section|--remove-section|--) wr=1 ;;
         -e|--edit) block "git config --edit is not allowed; ask a human" ;;
@@ -277,7 +281,7 @@ has 'core\.hookspath|GIT_CONFIG' && block "do not change git hook configuration 
 has 'gh +pr +merge|gh +pr +review[^|;&]*( --a| -[A-Za-z]*a)|pulls/[0-9]+/(merge|reviews)' && block "agents cannot merge or approve"
 has 'gh +api[^|;&]*graphql[^|;&]*(mergePullRequest|addPullRequestReview|enablePullRequestAutoMerge|approve)' && block "agents cannot merge or approve (GraphQL)"
 if has '(gh +api|curl|wget)[^|;&]*(rulesets|/protection|/environments)' && has '(-X|--request|--method)[ =]*(PUT|PATCH|POST|DELETE)| -[fFdT]| --(data|field|raw-field|input|json|upload-file)'; then block "agents cannot change rulesets, branch protection or deployment environments"; fi
-has '(pwsh|powershell)(\.exe)?[^|;&]*[[:space:]][-/](e|ec|en[a-z]*)[[:space:]:]+["'\'']?([A-Za-z0-9+/]{16,}={0,2}|[$`])' && block "encoded PowerShell commands are not allowed"
+has '(pwsh|powershell)(\.exe)?[^|;&]*[[:space:]](-|/){1,2}(e|ec|en[a-z]*)[[:space:]:]+["'\'']?([A-Za-z0-9+/]{16,}={0,2}|[$`])' && block "encoded PowerShell commands are not allowed"
 has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a human admin runs apply"
 
 # writes to protected paths from the shell: block-level (.sdlc, .claude, .git, mcp config) and ask-level (CODEOWNERS, .github, AGENTS.md, CLAUDE.md, .cursor)
@@ -302,9 +306,9 @@ fi
 nn=$(printf '%s' "$nz" | sed 's#[0-9]*>> */dev/null##g; s#[0-9]*> */dev/null##g; s/[0-9]*>&[0-9-]//g')
 nnhas() { printf '%s' "$nn" | grep -Eq -- "$1"; }
 nnhasi() { printf '%s' "$nn" | grep -Eqi -- "$1"; }
-wverb='(^|[[:space:];|&(/\\"'\''`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip)(\.exe)?([[:space:];|&)"'\''`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]*[[:space:]]["'\'']?-(delete|fprint|fls)|git(\.exe)?([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
+wverb='(^|[[:space:];|&(/\\"'\''`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip|xcopy|robocopy)(\.exe)?([[:space:];|&)"'\''`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]*[[:space:]]["'\'']?-(delete|fprint|fls)|git(\.exe)?([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
 # PowerShell/cmd writers (mklink, cmdlets, .NET file calls) always count; short aliases only when pwsh/powershell/cmd is named
-pscmd='(^|[^A-Za-z0-9_-])(set-content|add-content|out-file|new-item|copy-item|move-item|remove-item|rename-item|clear-content|tee-object|mklink|fsutil|\[(system\.)?io\.(file|directory)\])([^A-Za-z0-9_-]|$)'
+pscmd='(^|[^A-Za-z0-9_-])(set-content|add-content|out-file|new-item|copy-item|move-item|remove-item|rename-item|clear-content|tee-object|invoke-webrequest|iwr|export-[a-z]+|expand-archive|set-item|-outfile|mklink|fsutil|\[(system\.)?io\.(file|directory)\])([^A-Za-z0-9_-]|$)'
 pshost='(^|[^A-Za-z0-9_-])(pwsh|powershell|cmd)(\.exe)?([^A-Za-z0-9_-]|$)'
 psal='(^|[[:space:];|&({`'\''"\\])(sc|ac|ni|ri|rni|mi|cpi|clc|del|erase|rd|ren|move|copy|md)(\.exe)?([[:space:];|&)}`'\''"]|$)'
 # any write verb, matched case-insensitively
