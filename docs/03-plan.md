@@ -33,4 +33,4 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 - Break-glass: confirm follow-up window (3 working days) and who may be on the list.
 - Which stack presets (if any) beyond core, and when?
 - Pin policy for third-party actions/tools (SHA pinning, update cadence).
-- Guard follow-ups (human): X1 quote/backslash splitting of verbs and paths (`r''m`, `.s''dlc`); X2 PowerShell tool unhooked (settings match only Bash; verify, then wire); X3 exfiltration by `git push <url> <branch>`.
+- Guard follow-ups (human): X1 quote/backslash splitting of verbs and paths (`r''m`, `.s''dlc`); X2 PowerShell tool unhooked (settings match only Bash; verify, then wire); X3 exfiltration by `git push <url> <branch>`. X1 also covers the backslash-escaped `find . \-fprint .sdlc/x`, still allowed. Pending human step: sync the live repo guard `.claude/hooks/guard.sh` (and `spawn.sh`) with the adapter copies.
