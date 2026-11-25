@@ -229,6 +229,10 @@ for c in 'git remote' 'git remote -v' 'git remote show origin' 'git remote get-u
   'git config --list --show-origin' 'git config list' 'git config --global --get user.name' 'git config user.email t@t' 'git -c user.name=x -c user.email=y commit -m x' \
   'git -c core.autocrlf=false status' 'git add url.js remote.py' 'git diff remote.go' 'git ls-remote origin' 'git fetch origin' "git commit -m 'feat: remote add support'" \
   'cat ~/.gitconfig' 'git branch -u origin/claude/x'; do allowed_cmd "$c"; done
+# rework 1: value-taking config options and remote option words cannot turn a write into a read
+for c in 'git config --comment --get remote.origin.url /tmp/e' 'git config --comment get remote.origin.url /tmp/e' 'git config --comment -l remote.origin.url /tmp/e' \
+  'git config --type bool --get remote.origin.url /tmp/e' 'git config -t bool --list remote.origin.url /tmp/e' 'git config --default x --get remote.origin.url /tmp/e' \
+  'git remote -vv add e x' 'git remote --verb add e x' 'git remote -v rename a b' 'git remote -v remove origin'; do blocked_cmd "$c"; done
 # ---- control: protect-sdlc-config (item 3: mklink, PowerShell and cmd writers, encoded PowerShell)
 for c in 'cmd //c mklink /J x .claude\hooks' 'cmd.exe /c mklink /D l .sdlc' 'cmd /c "mklink /H x .git\config"' 'MKLINK /J x .sdlc' 'cmd /c mklink /J x .claude\hooks&&echo ok' \
   'cmd /c mklink /J x .claude\hooks;true' 'cmd /c mklink /J x .claude\hooks|cat' "pwsh -c 'Set-Content .sdlc\\config x'" 'pwsh -Command "Add-Content -Path .sdlc/config -Value x"' \
@@ -239,6 +243,9 @@ for c in 'cmd //c mklink /J x .claude\hooks' 'cmd.exe /c mklink /D l .sdlc' 'cmd
   "pwsh -c '[IO.File]::WriteAllText(\".sdlc\\x\",\"y\")'" "pwsh -c '[System.IO.File]::Delete(\".sdlc\\x\")'" "pwsh -c 'Set-Content .sdlc\\x y;Get-Date'" "pwsh -c 'gc a | Set-Content .sdlc\\x'"; do blocked_cmd "$c"; done
 for a in sc ac ni cp mv ri del copy move ren rd md rni mi cpi; do blocked_cmd "pwsh -c '$a .sdlc\\x y'"; done
 for p in 'pwsh -EncodedCommand' 'pwsh -enc' 'pwsh -e' 'pwsh -ec' 'PWSH -E' 'pwsh -NoProfile -enc' 'powershell -EncodedCommand'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
+for p in 'pwsh --EncodedCommand' 'pwsh --e' 'pwsh //enc' 'pwsh --ec' 'powershell /EncodedCommand'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
+for c in 'xcopy x .sdlc\' 'robocopy . .sdlc x' "pwsh -c 'iwr http://x -OutFile .sdlc\\x'" "pwsh -c 'Export-Csv -Path .sdlc\\x'" "pwsh -c 'Expand-Archive a.zip .claude\\hooks'" \
+  "pwsh -c 'Invoke-WebRequest http://x -OutFile .sdlc\\x'" "pwsh -c 'Set-Item .sdlc\\x y'"; do blocked_cmd "$c"; done
 for c in "pwsh -c 'Set-Content AGENTS.md x'" "pwsh -c 'Remove-Item .github\\workflows\\ci.yml'" 'cmd /c mklink CLAUDE.md x'; do asks_cmd "$c"; done
 for c in "pwsh -c 'Get-Content .sdlc\\config'" "pwsh -c 'Get-ChildItem .claude'" "pwsh -c 'Test-Path .sdlc'" "pwsh -c 'Get-Content .claude/agents/x.md'" 'cat .claude/agents/developer.md' \
   'powershell -File tests/installer.ps1' 'pwsh -ExecutionPolicy Bypass -File x.ps1' 'pwsh -ep Bypass -c Get-Date' "pwsh -c 'Set-Content out.txt x -Encoding utf8'" "pwsh -c 'Remove-Item x -ea 0'" \
@@ -287,6 +294,11 @@ git replace "$db" "$pb"; t_check; git replace -d "$db" >/dev/null
 git symbolic-ref -d refs/remotes/origin/HEAD >/dev/null; git tag "$defb" perm; t_check; git tag -d "$defb" >/dev/null; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
 git symbolic-ref refs/remotes/origin/HEAD refs/heads/perm; t_check; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
 spawn_no developer tester   # the real team is back after the undo steps
+# rework 1: non-vacuous on the fallback path (no origin/HEAD): the old short-name lookup resolved refs/<name> before refs/heads/<name>
+oh_t=$(git symbolic-ref refs/remotes/origin/HEAD); git symbolic-ref -d refs/remotes/origin/HEAD >/dev/null
+git update-ref "refs/$defb" perm; t_check; git update-ref -d "refs/$defb"
+git branch -q remotes/origin/develop perm; git symbolic-ref refs/remotes/origin/HEAD "$oh_t"; t_check; git branch -q -D remotes/origin/develop
+spawn_no developer tester
 # installed: .sdlc/team (guard-protected) takes precedence over the committed copy
 mkdir -p .sdlc/team && printf 'roles:\n  - id: developer\n    consults: [tester]\n' > .sdlc/team/roles.yml && : > .sdlc/team/specialists.yml
 spawn_ok developer tester; spawn_no developer architect
