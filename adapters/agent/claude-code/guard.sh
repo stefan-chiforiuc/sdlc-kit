@@ -4,7 +4,9 @@
 # Heuristic parsing, NOT a security boundary: server-side rules are the real gate (docs/04-tooling.md). Known gaps: docs/11-agent-adapters.md.
 # Covers: protected paths (file tools and shell text; .claude/worktrees/<name>/ is treated as an ordinary working tree), force/protected
 # pushes, hook skipping, merge/approve and ruleset changes, and partial ref-move rules (update-ref, symbolic-ref writes, remote set-head,
-# branch/tag moves or shadow names, fetch/pull refspecs into refs/remotes or protected branches, aliases, git worktree writes on .claude).
+# branch/tag moves or shadow names, fetch/pull refspecs into refs/remotes or protected branches, aliases, git worktree writes on .claude),
+# remote redirection (remote add/set-url, git config/-c on remote.*, url.*, include*), global git config files, PowerShell/cmd writers,
+# find -fprint/-fls, and any case/path/.exe form of git and write verbs.
 in=$(cat)
 block() { echo "guard: $1" >&2; exit 2; }
 ask() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$1"; exit 0; }
@@ -31,7 +33,7 @@ if [ -n "$fp" ]; then
     [ -n "$r" ] || block "the .claude/worktrees directory is not editable" ;;
   esac
   case "/$p/" in
-    */.sdlc/*|*/.claude/settings.json/|*/.claude/settings.local.json/|*/.claude/hooks/*|*/.git/*|*/.gitmodules/|*/.mcp.json/) block "protected path ($fp): ask a human to change kit, guard, settings or git config" ;;
+    */.sdlc/*|*/.claude/settings.json/|*/.claude/settings.local.json/|*/.claude/hooks/*|*/.git/*|*/.gitmodules/|*/.mcp.json/|*/.gitconfig/|*/gitconfig/|*/git/config/) block "protected path ($fp): ask a human to change kit, guard, settings or git config" ;;
     */codeowners/|*/.github/*|*/agents.md/|*/claude.md/|*/.claude/skills/*|*/.claude/agents/*|*/.cursor/*) ask "Sensitive path: $fp. A human must approve." ;;
   esac
   # project-specific extra paths that need a human (one prefix per line, lowercase, e.g. core/policy/); the file lives in protected .sdlc/
@@ -112,9 +114,10 @@ set -f
 cdseen=0
 while IFS= read -r seg; do
   # (-m payloads were already replaced) ( { ` $( start a word and ) } end one, so (git, $(git and `git are seen;
-  # then normalise \git and /path/to/git to git
-  segn=$(printf '%s' "$seg" | sed -E 's#([({`])# \1 #g; s#([)}])# \1 #g; s#(^|[[:space:]])\\?([^[:space:]]*/)?git([[:space:]]|$)#\1git\3#g')
-  words=$(printf '%s' "$segn" | tr -d "\"'\`")" "
+  # then quotes go, and any case/path/.exe form of git (\git, GIT.EXE, "/usr/bin/git", C:\Git\cmd\git.exe) becomes git, backslashes go
+  # (git update\-ref), and exact git verb words are lowercased (git Push; git itself rejects them, but help.autocorrect can run them)
+  segn=$(printf '%s' "$seg" | sed -E 's#([({`])# \1 #g; s#([)}])# \1 #g')
+  words=$(printf '%s' "$segn" | tr -d "\"'\`" | sed -E 's#(^|[[:space:]])([^[:space:]]*[/\\])?[gG][iI][tT](\.[eE][xX][eE])?([[:space:]]|$)#\1git\4#g' | tr -d '\\' | awk '{for(i=1;i<=NF;i++){l=tolower($i); if(l~/^(push|commit|branch|tag|checkout|switch|worktree|fetch|pull|update-ref|symbolic-ref|remote|config|set-head)$/)$i=l} print}')" "
   # --no-verify skips hooks for git and most tools that call it; blocked in any command (git may be hidden behind $g or an alias)
   for w in $words; do case "$w" in --no-verify) block "skipping hooks is not allowed" ;; esac; done
   case " $words" in *" cd "*|*" pushd "*) cdseen=1 ;; esac
@@ -127,6 +130,35 @@ while IFS= read -r seg; do
   [ "$cdseen" = 1 ] && ctx=1
   # aliases can hide any git verb
   for w in $words; do case "$(printf '%s' "$w" | tr 'A-Z' 'a-z')" in alias.*|-calias.*|--config-env=alias.*) block "git aliases cannot be set from the shell" ;; esac; done
+  # remote redirection poisons refs/remotes/* and push targets: remote add|rename|remove|set-url|set-branches, git config / -c / --config-env
+  # on remote.*, url.*, include*, branch.*, push.default, help.autocorrect. Lowercased: config keys are case-insensitive, so -C reads as -c.
+  wl=$(printf '%s' "$words" | tr 'A-Z' 'a-z')
+  pw=""
+  for w in $wl; do
+    case "$pw" in -c|--config-env) w2=$w ;; *) w2="" ;; esac
+    case "$w" in -c?*) w2=${w#-c} ;; --config-env=*) w2=${w#--config-env=} ;; esac
+    case "$w2" in remote.*|url.*|include.*|includeif.*|push.default*|branch.*.remote*|branch.*.pushremote*|branch.*.merge*|help.autocorrect*) block "git -c/--config-env on remote, url, include, push or autocorrect settings is not allowed; ask a human" ;; esac
+    case "$pw:$w" in remote:add|remote:rename|remote:remove|remote:rm|remote:set-url|remote:set-branches) block "remote add/rename/remove/set-url/set-branches redirects remotes; a human does it" ;; esac
+    case "$w" in -v|--verbose) ;; *) pw=$w ;; esac
+  done
+  case " $wl" in *" config "*)
+    ca=${wl#* config }; fw=""; rd=0; wr=0
+    for w in $ca; do
+      case "$w" in
+        --get|--get-all|--get-regexp|--get-urlmatch|-l|--list) rd=1 ;;
+        --add|--replace-all|--unset|--unset-all|--rename-section|--remove-section|--) wr=1 ;;
+        -e|--edit) block "git config --edit is not allowed; ask a human" ;;
+        -*) ;;
+        *) [ -n "$fw" ] || fw=$w ;;
+      esac
+    done
+    case "$fw" in get|list) rd=1 ;; set|unset|rename-section|remove-section) wr=1 ;; edit) block "git config edit is not allowed; ask a human" ;; esac
+    if [ $rd = 0 ] || [ $wr = 1 ]; then
+      for w in $ca; do
+        case "$w" in remote|remote.*|url|url.*|include|include.*|includeif|includeif.*|branch|branch.*|push.default|help.autocorrect) block "git config on remote, url, include, branch, push.default or help.autocorrect keys is not allowed; ask a human (read with --get)" ;; esac
+      done
+    fi ;;
+  esac
   # ref moves: update-ref in any form, remote set-head
   hasv update-ref && block "update-ref moves refs directly; ask a human"
   hasv set-head && block "remote set-head changes origin/HEAD; a human runs it"
@@ -245,6 +277,7 @@ has 'core\.hookspath|GIT_CONFIG' && block "do not change git hook configuration 
 has 'gh +pr +merge|gh +pr +review[^|;&]*( --a| -[A-Za-z]*a)|pulls/[0-9]+/(merge|reviews)' && block "agents cannot merge or approve"
 has 'gh +api[^|;&]*graphql[^|;&]*(mergePullRequest|addPullRequestReview|enablePullRequestAutoMerge|approve)' && block "agents cannot merge or approve (GraphQL)"
 if has '(gh +api|curl|wget)[^|;&]*(rulesets|/protection|/environments)' && has '(-X|--request|--method)[ =]*(PUT|PATCH|POST|DELETE)| -[fFdT]| --(data|field|raw-field|input|json|upload-file)'; then block "agents cannot change rulesets, branch protection or deployment environments"; fi
+has '(pwsh|powershell)(\.exe)?[^|;&]*[[:space:]][-/](e|ec|en[a-z]*)[[:space:]:]+["'\'']?([A-Za-z0-9+/]{16,}={0,2}|[$`])' && block "encoded PowerShell commands are not allowed"
 has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a human admin runs apply"
 
 # writes to protected paths from the shell: block-level (.sdlc, .claude, .git, mcp config) and ask-level (CODEOWNERS, .github, AGENTS.md, CLAUDE.md, .cursor)
@@ -269,16 +302,22 @@ fi
 nn=$(printf '%s' "$nz" | sed 's#[0-9]*>> */dev/null##g; s#[0-9]*> */dev/null##g; s/[0-9]*>&[0-9-]//g')
 nnhas() { printf '%s' "$nn" | grep -Eq -- "$1"; }
 nnhasi() { printf '%s' "$nn" | grep -Eqi -- "$1"; }
-wverb='(^|[[:space:];|&(/`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip)([[:space:];|&)`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]* -delete|git([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
-prot='\.(sdlc|claude|git)([^A-Za-z0-9_-]|$)|\.gitmodules|\.mcp\.json'
-sens='CODEOWNERS|\.github/|AGENTS\.md|CLAUDE\.md|\.cursor'
-if nnhasi "(^|[^A-Za-z0-9_.-])\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)|\\.gitmodules|\\.mcp\\.json"; then
-  if nnhas "$wverb" || nnhasi ">[>|]?[[:space:]]*[^[:space:]|;&]*($prot)" || { nnhasi "(cd|pushd)[[:space:]]+[^[:space:];&|]*\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)" && nnhas '>'; }; then
+wverb='(^|[[:space:];|&(/\\"'\''`])(rm|mv|cp|ln|chmod|chown|truncate|dd|install|rsync|patch|tee|perl|python3?|ruby|node|php|touch|mkdir|vim?|nano|emacs|sponge|unlink|ed|unzip|tar|gunzip|gzip)(\.exe)?([[:space:];|&)"'\''`]|$)|sed[^|;&]* -[A-Za-z]*i|awk[^|;&]* -i|find[^|;&]*[[:space:]]["'\'']?-(delete|fprint|fls)|git(\.exe)?([[:space:]][^|;&]*)?[[:space:]"'\''](checkout|restore|apply|am|reset|clean|rm|mv|stash|switch|merge|pull|rebase|cherry-pick|revert|read-tree|worktree[[:space:]]+(add|remove|move|prune|lock|unlock|repair)|sparse-checkout)([[:space:]"'\''-]|$)|(curl|wget)[^|;&]* (-[A-Za-z]*[oO]|--output)'
+# PowerShell/cmd writers (mklink, cmdlets, .NET file calls) always count; short aliases only when pwsh/powershell/cmd is named
+pscmd='(^|[^A-Za-z0-9_-])(set-content|add-content|out-file|new-item|copy-item|move-item|remove-item|rename-item|clear-content|tee-object|mklink|fsutil|\[(system\.)?io\.(file|directory)\])([^A-Za-z0-9_-]|$)'
+pshost='(^|[^A-Za-z0-9_-])(pwsh|powershell|cmd)(\.exe)?([^A-Za-z0-9_-]|$)'
+psal='(^|[[:space:];|&({`'\''"\\])(sc|ac|ni|ri|rni|mi|cpi|clc|del|erase|rd|ren|move|copy|md)(\.exe)?([[:space:];|&)}`'\''"]|$)'
+# any write verb, matched case-insensitively
+wr() { nnhasi "$wverb" || nnhasi "$pscmd" || { nnhasi "$pshost" && nnhasi "$psal"; }; }
+prot='\.(sdlc|claude|git)([^A-Za-z0-9_-]|$)|\.gitmodules|\.mcp\.json|gitconfig|[/\\]git[/\\]config'
+sens='CODEOWNERS|\.github[/\\]|AGENTS\.md|CLAUDE\.md|\.cursor'
+if nnhasi "(^|[^A-Za-z0-9_.-])\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)|\\.gitmodules|\\.mcp\\.json|gitconfig|[/\\\\]git[/\\\\]config"; then
+  if wr || nnhasi ">[>|]?[[:space:]]*[^[:space:]|;&]*($prot)" || { nnhasi "(cd|pushd)[[:space:]]+[^[:space:];&|]*\\.(sdlc|claude|git)([^A-Za-z0-9_-]|\$)" && nnhas '>'; }; then
     block "possible write to a protected path (.sdlc, .claude, .git, mcp config) from the shell; ask a human"
   fi
 fi
 if nnhasi "$sens"; then
-  if nnhas "$wverb" || nnhasi ">[>|]?[[:space:]]*[^[:space:]|;&]*($sens)"; then
+  if wr || nnhasi ">[>|]?[[:space:]]*[^[:space:]|;&]*($sens)"; then
     ask "Shell command may modify a sensitive file (CODEOWNERS, .github, AGENTS.md, CLAUDE.md, .cursor). A human must approve."
   fi
 fi
