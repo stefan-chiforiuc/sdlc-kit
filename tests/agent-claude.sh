@@ -249,11 +249,11 @@ for c in 'git config --comment "x --get" remote.origin.url /tmp/e' "git config -
   'git config --comment="x --get" remote.origin.url /tmp/e' 'git config --comment "x --list" remote.origin.url /tmp/e'; do blocked_cmd "$c"; done
 # rework 2: encoded PowerShell with a Unicode dash (en, em, horizontal bar; literal UTF-8) or a quoted option word
 for p in 'pwsh –e' 'pwsh —ec' 'pwsh ―enc' 'pwsh –EncodedCommand' 'powershell —enc' 'pwsh "-EncodedCommand"' "pwsh '-enc'" 'pwsh "-e"'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
-for c in 'xcopy x .sdlc\' 'robocopy . .sdlc x'"pwsh -c 'iwr http://x -OutFile .sdlc\\x'" "pwsh -c 'Export-Csv -Path .sdlc\\x'" "pwsh -c 'Expand-Archive a.zip .claude\\hooks'" \
+for c in 'xcopy x .sdlc\' 'robocopy . .sdlc x' "pwsh -c 'iwr http://x -OutFile .sdlc\\x'" "pwsh -c 'Export-Csv -Path .sdlc\\x'" "pwsh -c 'Expand-Archive a.zip .claude\\hooks'" \
   "pwsh -c 'Invoke-WebRequest http://x -OutFile .sdlc\\x'" "pwsh -c 'Set-Item .sdlc\\x y'"; do blocked_cmd "$c"; done
 for c in "pwsh -c 'Set-Content AGENTS.md x'" "pwsh -c 'Remove-Item .github\\workflows\\ci.yml'" 'cmd /c mklink CLAUDE.md x'; do asks_cmd "$c"; done
 allowed_cmd 'grep -r iwr .claude/'   # rework 2: the iwr alias counts only when pwsh/powershell/cmd is named
-for c in "pwsh -c 'Get-Content .sdlc\\config'""pwsh -c 'Get-ChildItem .claude'" "pwsh -c 'Test-Path .sdlc'" "pwsh -c 'Get-Content .claude/agents/x.md'" 'cat .claude/agents/developer.md' \
+for c in "pwsh -c 'Get-Content .sdlc\\config'" "pwsh -c 'Get-ChildItem .claude'" "pwsh -c 'Test-Path .sdlc'" "pwsh -c 'Get-Content .claude/agents/x.md'" 'cat .claude/agents/developer.md' \
   'powershell -File tests/installer.ps1' 'pwsh -ExecutionPolicy Bypass -File x.ps1' 'pwsh -ep Bypass -c Get-Date' "pwsh -c 'Set-Content out.txt x -Encoding utf8'" "pwsh -c 'Remove-Item x -ea 0'" \
   'cmd /c dir .sdlc' 'grep -rn copy docs/'; do allowed_cmd "$c"; done
 # ---- control: protect-sdlc-config / no-direct-push-default (item 4: verbs and git are case-insensitive, .exe and paths)
