@@ -244,7 +244,12 @@ for c in 'cmd //c mklink /J x .claude\hooks' 'cmd.exe /c mklink /D l .sdlc' 'cmd
 for a in sc ac ni cp mv ri del copy move ren rd md rni mi cpi; do blocked_cmd "pwsh -c '$a .sdlc\\x y'"; done
 for p in 'pwsh -EncodedCommand' 'pwsh -enc' 'pwsh -e' 'pwsh -ec' 'PWSH -E' 'pwsh -NoProfile -enc' 'powershell -EncodedCommand'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
 for p in 'pwsh --EncodedCommand' 'pwsh --e' 'pwsh //enc' 'pwsh --ec' 'powershell /EncodedCommand'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
-for c in 'xcopy x .sdlc\' 'robocopy . .sdlc x' "pwsh -c 'iwr http://x -OutFile .sdlc\\x'" "pwsh -c 'Export-Csv -Path .sdlc\\x'" "pwsh -c 'Expand-Archive a.zip .claude\\hooks'" \
+# rework 2: git config --comment is only valid on writes; a quoted comment must not fake a read flag
+for c in 'git config --comment "x --get" remote.origin.url /tmp/e' "git config --comment 'a --get' remote.origin.url /tmp/e" 'git config --comment "a get" remote.origin.url /tmp/e' \
+  'git config --comment="x --get" remote.origin.url /tmp/e' 'git config --comment "x --list" remote.origin.url /tmp/e'; do blocked_cmd "$c"; done
+# rework 2: encoded PowerShell with a Unicode dash (en, em, horizontal bar; literal UTF-8) or a quoted option word
+for p in 'pwsh –e' 'pwsh —ec' 'pwsh ―enc' 'pwsh –EncodedCommand' 'powershell —enc' 'pwsh "-EncodedCommand"' "pwsh '-enc'" 'pwsh "-e"'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
+for c in 'xcopy x .sdlc\' 'robocopy . .sdlc x'"pwsh -c 'iwr http://x -OutFile .sdlc\\x'" "pwsh -c 'Export-Csv -Path .sdlc\\x'" "pwsh -c 'Expand-Archive a.zip .claude\\hooks'" \
   "pwsh -c 'Invoke-WebRequest http://x -OutFile .sdlc\\x'" "pwsh -c 'Set-Item .sdlc\\x y'"; do blocked_cmd "$c"; done
 for c in "pwsh -c 'Set-Content AGENTS.md x'" "pwsh -c 'Remove-Item .github\\workflows\\ci.yml'" 'cmd /c mklink CLAUDE.md x'; do asks_cmd "$c"; done
 for c in "pwsh -c 'Get-Content .sdlc\\config'" "pwsh -c 'Get-ChildItem .claude'" "pwsh -c 'Test-Path .sdlc'" "pwsh -c 'Get-Content .claude/agents/x.md'" 'cat .claude/agents/developer.md' \
@@ -286,6 +291,7 @@ git checkout -q -b perm "$defb" && mkdir -p core/team && printf 'roles:\n  - id:
   && git add core/team && git -c user.email=t@t -c user.name=t commit -q -m "chore: permissive team" && git checkout -q claude/feature; rm -rf core
 od=$(git rev-parse refs/remotes/origin/develop); db=$(git rev-parse "$defb:core/team/roles.yml"); pb=$(git rev-parse perm:core/team/roles.yml)
 t_check() { spawn_no developer tester; spawn_ok developer architect; }
+# T1-T3 (tag, branch, update-ref look-alikes): regression only, the old short-name lookup also passed them
 git tag origin/develop perm; t_check; git tag -d origin/develop >/dev/null
 git branch origin/develop perm; t_check; git branch -q -D origin/develop
 git update-ref refs/origin/develop perm; t_check; git update-ref -d refs/origin/develop
