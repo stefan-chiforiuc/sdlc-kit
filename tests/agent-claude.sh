@@ -231,8 +231,8 @@ for c in 'git remote' 'git remote -v' 'git remote show origin' 'git remote get-u
   'cat ~/.gitconfig' 'git branch -u origin/claude/x'; do allowed_cmd "$c"; done
 # rework 1: value-taking config options and remote option words cannot turn a write into a read
 for c in 'git config --comment --get remote.origin.url /tmp/e' 'git config --comment get remote.origin.url /tmp/e' 'git config --comment -l remote.origin.url /tmp/e' \
-  'git config --type bool --get remote.origin.url /tmp/e' 'git config -t bool --list remote.origin.url /tmp/e' 'git config --default x --get remote.origin.url /tmp/e' \
   'git remote -vv add e x' 'git remote --verb add e x' 'git remote -v rename a b' 'git remote -v remove origin'; do blocked_cmd "$c"; done
+for c in 'git config --type bool --get remote.origin.url' 'git config --default x --get remote.origin.url' 'git config -t bool --get remote.origin.url'; do allowed_cmd "$c"; done  # value skipped, read stays a read
 # ---- control: protect-sdlc-config (item 3: mklink, PowerShell and cmd writers, encoded PowerShell)
 for c in 'cmd //c mklink /J x .claude\hooks' 'cmd.exe /c mklink /D l .sdlc' 'cmd /c "mklink /H x .git\config"' 'MKLINK /J x .sdlc' 'cmd /c mklink /J x .claude\hooks&&echo ok' \
   'cmd /c mklink /J x .claude\hooks;true' 'cmd /c mklink /J x .claude\hooks|cat' "pwsh -c 'Set-Content .sdlc\\config x'" 'pwsh -Command "Add-Content -Path .sdlc/config -Value x"' \
