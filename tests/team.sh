@@ -44,6 +44,7 @@ done
 line critical | grep -q 'preempts: true' || { bad "critical must preempt"; g=1; }
 line critical | grep -Eiq 'skip|bypass|no-?gate' && { bad "critical must not carry a gate-skip field"; g=1; }
 has infra path gate-reviewer || { bad "infra must include gate-reviewer"; g=1; }
+has small path gate-reviewer || { bad "small must include gate-reviewer"; g=1; }
 [ $g -eq 0 ] && ok "gate rules: ask-first lanes, PR for writers, critical preempts without skipping gates, infra reviewed"
 # docs/14 table lists exactly the lanes in lanes.yml
 doc=$(sed -n 's/^| \([a-z-]*\) | .*/\1/p' docs/14-agent-lanes.md | grep -v '^lane$' | sort | tr '\n' ' ')
