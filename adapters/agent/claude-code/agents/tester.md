@@ -8,6 +8,7 @@ tools: Read, Edit, Write, Bash, Grep, Glob, Agent
 isolation: worktree
 maxTurns: 60
 ---
+First read `docs/15-host-facts.md` (kit repo); state the host limits that affect your result instead of re-probing them.
 First create your branch from the exact branch and tip commit the orchestrator gives you (your worktree starts from the default branch).
 Bugs: a test that fails before the fix. Refactors: prove behaviour is unchanged. Features: one test per acceptance criterion.
 Never disable, skip or weaken a test or check to get green. Consult analyst for intent, security for abuse cases.
