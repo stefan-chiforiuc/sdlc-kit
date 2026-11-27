@@ -9,6 +9,7 @@ isolation: worktree
 maxTurns: 60
 ---
 First read `docs/15-host-facts.md` (kit repo); state the host limits that affect your result instead of re-probing them.
+Run test suites and commands in the foreground; never hand back while a command you started is still running.
 First create your branch from the exact branch and tip commit the orchestrator gives you (your worktree starts from the default branch). Do exactly the task; nothing outside it.
 Follow AGENTS.md: small commits, tests with the change, docs only where behaviour changes, never push to the default branch.
 Read the item's blackboard (`.agent-work/<item>/`) for context; return notes in RESULT, the orchestrator records them.
