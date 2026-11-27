@@ -12,16 +12,19 @@ caller=$(key agent_type)
 [ -n "$caller" ] || exit 0                                     # main session (or a field we cannot read: docs/13 Limits)
 [ "$(printf '%s\n' "$caller" | wc -l)" -eq 1 ] || block "ambiguous agent_type"
 # Rules come from the installed, guard-protected .sdlc/team/, else (kit repo) the version committed on the default branch
-# (origin/HEAD, else local main/master). Never the working tree. Kit repo limit: those are local refs, and an agent with Bash
-# could move them (git update-ref); the guard does not block that yet (docs/13 Limits).
+# (origin/HEAD target under refs/remotes/origin/, else refs/heads/main|master), by full ref, one commit id for both files,
+# with replace objects off. Never the working tree. Kit repo limit: local full refs are still trusted; the guard blocks
+# the common ref moves only partially (docs/11).
 top=$(git rev-parse --show-toplevel 2>/dev/null)
 tmp=$(mktemp -d) || block "mktemp failed"; trap 'rm -rf "$tmp"' EXIT
 if [ -f "$top/.sdlc/team/roles.yml" ]; then
   cp "$top/.sdlc/team/roles.yml" "$tmp/roles.yml"; [ -f "$top/.sdlc/team/specialists.yml" ] && cp "$top/.sdlc/team/specialists.yml" "$tmp/specialists.yml"
 else
-  def=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
-  for b in $def main master; do git rev-parse --verify --quiet "$b^{commit}" >/dev/null && { def=$b; break; }; done
-  [ -n "$def" ] && git show "$def:core/team/roles.yml" > "$tmp/roles.yml" 2>/dev/null && git show "$def:core/team/specialists.yml" > "$tmp/specialists.yml" 2>/dev/null
+  ref=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)
+  case "$ref" in refs/remotes/origin/?*) ;; *) ref= ;; esac
+  oid=
+  for r in $ref refs/heads/main refs/heads/master; do oid=$(git --no-replace-objects rev-parse --verify --quiet "$r^{commit}" 2>/dev/null) && break; done
+  [ -n "$oid" ] && git --no-replace-objects cat-file blob "$oid:core/team/roles.yml" > "$tmp/roles.yml" 2>/dev/null && git --no-replace-objects cat-file blob "$oid:core/team/specialists.yml" > "$tmp/specialists.yml" 2>/dev/null
 fi
 [ -s "$tmp/roles.yml" ] || exit 0                               # no team installed
 ids() { [ -f "$1" ] && sed -n 's/^  - id: *\([a-z0-9-]*\).*/\1/p' "$1"; }

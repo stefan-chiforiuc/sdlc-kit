@@ -204,6 +204,72 @@ for c in 'git update-ref refs/heads/develop HEAD' 'git branch -f develop HEAD' '
   'git branch origin/develop HEAD' 'git tag develop HEAD' 'git checkout -b origin/develop' 'git fetch origin +develop:develop' 'git fetch origin develop:refs/remotes/origin/develop' \
   'git fetch . x:develop' 'git push . HEAD:develop' 'git push . HEAD:refs/remotes/origin/develop' 'cd .claude/worktrees/x && git checkout develop'; do blocked_cmd "$c"; done
 allowed_cmd 'git branch -f claude/develop-x HEAD'
+# ---- control: no-direct-push-default (item 2: remote redirection and global git config files)
+for c in 'git remote set-url origin /tmp/evil' 'git remote set-url --push origin /tmp/e' 'git remote set-url --add origin /tmp/e' 'git remote add evil /tmp/evil' 'git remote add -f e /tmp/e' \
+  'git remote rename origin old' 'git remote remove origin' 'git remote rm origin' 'git remote set-branches origin x' 'git remote -v add e x' 'git -C . remote add e x' \
+  'git --git-dir=.git remote set-url origin x' 'git -C remote remote add e x' \
+  'git remote add e x;git fetch e' 'true&&git remote add e x' 'echo|git remote add e x' '(git remote add e x)' '$(git remote add e x)' '`git remote add e x`' '{ git remote add e x; }' \
+  "git remote 'set-url' origin x" 'git "remote" add e x' "git re''mote add e x" 'git remote a\dd e x' \
+  'git config remote.origin.url /tmp/e' 'git config REMOTE.origin.URL /tmp/e' 'git config --local remote.origin.url x' 'git config --worktree remote.origin.url x' \
+  'git config --global url./tmp/e.insteadOf https://github.com/' 'git config --system url.x.pushInsteadOf https://github.com/' 'git config "url./tmp/e/.insteadOf" "https://github.com/"' \
+  'git config --add remote.origin.fetch +refs/heads/x:refs/remotes/origin/main' 'git config --replace-all remote.origin.fetch x' 'git config --unset remote.origin.url' \
+  'git config --unset-all remote.origin.fetch' 'git config --remove-section remote.origin' 'git config --rename-section remote.origin remote.old' 'git config --rename-section foo remote.origin' \
+  'git config set remote.origin.url x' 'git config unset remote.origin.url' 'git config remote.origin.url get' 'git config remote.origin.url -- --list' 'git config -f x.cfg remote.origin.url y' \
+  'git config remote\.origin.url x' 'git config remote.pushDefault e' 'git config remote.origin.mirror true' 'git config remote.origin.push +HEAD:refs/heads/main' 'git config remote.origin.uploadpack x' \
+  'git config include.path /tmp/x' 'git config includeIf.gitdir:/p/.path /tmp/x' 'git config push.default upstream' 'git config branch.claude/x.merge refs/heads/main' \
+  'git config branch.claude/x.remote e' 'git config branch.claude/x.pushRemote e' 'git config help.autocorrect immediate' 'git config -e' 'git config --edit' 'git config edit' \
+  'git -c remote.origin.url=/tmp/e fetch' 'git -c Remote.origin.url=/tmp/e fetch' 'git -c "url./tmp/e.insteadOf=https://github.com/" pull' \
+  'git -c remote.origin.fetch=+refs/heads/x:refs/remotes/origin/main fetch' 'git -c include.path=/tmp/x fetch' 'git --config-env=remote.origin.url=E fetch' 'git --config-env remote.origin.url=E fetch' \
+  'git -cremote.origin.url=x fetch' 'git -c help.autocorrect=immediate Push origin main' 'git -c help.autocorrect=1 pus origin claude/x' \
+  'echo x >> ~/.gitconfig' 'echo x > "$HOME/.gitconfig"' 'tee -a ~/.config/git/config' 'echo x >> /etc/gitconfig' 'cp x ~/.gitconfig'; do blocked_cmd "$c"; done
+blocked_raw 'git remote \\\n add e x'
+for f in 'C:\Users\me\.gitconfig' /home/u/.config/git/config /etc/gitconfig; do blocked_file "$f"; done
+for c in 'git remote' 'git remote -v' 'git remote show origin' 'git remote get-url origin' 'git remote get-url --push origin' 'git remote prune origin' 'git remote update' \
+  'git config --get remote.origin.url' 'git config get remote.origin.url' "git config --get-regexp '^remote\\.'" "git config --get-regexp 'url\\..*\\.insteadof'" 'git config -l' \
+  'git config --list --show-origin' 'git config list' 'git config --global --get user.name' 'git config user.email t@t' 'git -c user.name=x -c user.email=y commit -m x' \
+  'git -c core.autocrlf=false status' 'git add url.js remote.py' 'git diff remote.go' 'git ls-remote origin' 'git fetch origin' "git commit -m 'feat: remote add support'" \
+  'cat ~/.gitconfig' 'git branch -u origin/claude/x'; do allowed_cmd "$c"; done
+# rework 1: value-taking config options and remote option words cannot turn a write into a read
+for c in 'git config --comment --get remote.origin.url /tmp/e' 'git config --comment get remote.origin.url /tmp/e' 'git config --comment -l remote.origin.url /tmp/e' \
+  'git remote -vv add e x' 'git remote --verb add e x' 'git remote -v rename a b' 'git remote -v remove origin'; do blocked_cmd "$c"; done
+for c in 'git config --type bool --get remote.origin.url' 'git config --default x --get remote.origin.url' 'git config -t bool --get remote.origin.url'; do allowed_cmd "$c"; done  # value skipped, read stays a read
+# ---- control: protect-sdlc-config (item 3: mklink, PowerShell and cmd writers, encoded PowerShell)
+for c in 'cmd //c mklink /J x .claude\hooks' 'cmd.exe /c mklink /D l .sdlc' 'cmd /c "mklink /H x .git\config"' 'MKLINK /J x .sdlc' 'cmd /c mklink /J x .claude\hooks&&echo ok' \
+  'cmd /c mklink /J x .claude\hooks;true' 'cmd /c mklink /J x .claude\hooks|cat' "pwsh -c 'Set-Content .sdlc\\config x'" 'pwsh -Command "Add-Content -Path .sdlc/config -Value x"' \
+  "powershell -c \"'x' | Out-File .claude\\settings.json\"" 'powershell.exe -NoProfile -Command New-Item -ItemType Junction -Path x -Target .claude' \
+  "pwsh -c 'New-Item -ItemType SymbolicLink -Path l -Value .sdlc'" "pwsh -c 'Copy-Item e .claude/settings.json'" "pwsh -c 'Move-Item x .mcp.json'" "pwsh -c 'Remove-Item -Recurse -Force .sdlc'" \
+  "pwsh -c 'Rename-Item .sdlc old'" 'cmd /c del .sdlc\config' "pwsh -c 'SET-CONTENT .sdlc\\x y'" "PWSH -C 'set-content .sdlc\\x y'" "pwsh -c 'Sc .sdlc\\x y'" \
+  "pwsh -c \"Set-Content '.sdlc\\config' x\"" "pwsh -c '&\"Set-Content\" .sdlc\\x y'" "pwsh -c 'Microsoft.PowerShell.Management\\Set-Content .sdlc\\x y'" \
+  "pwsh -c '[IO.File]::WriteAllText(\".sdlc\\x\",\"y\")'" "pwsh -c '[System.IO.File]::Delete(\".sdlc\\x\")'" "pwsh -c 'Set-Content .sdlc\\x y;Get-Date'" "pwsh -c 'gc a | Set-Content .sdlc\\x'"; do blocked_cmd "$c"; done
+for a in sc ac ni cp mv ri del copy move ren rd md rni mi cpi; do blocked_cmd "pwsh -c '$a .sdlc\\x y'"; done
+for p in 'pwsh -EncodedCommand' 'pwsh -enc' 'pwsh -e' 'pwsh -ec' 'PWSH -E' 'pwsh -NoProfile -enc' 'powershell -EncodedCommand'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
+for p in 'pwsh --EncodedCommand' 'pwsh --e' 'pwsh //enc' 'pwsh --ec' 'powershell /EncodedCommand'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
+# rework 2: git config --comment is only valid on writes; a quoted comment must not fake a read flag
+for c in 'git config --comment "x --get" remote.origin.url /tmp/e' "git config --comment 'a --get' remote.origin.url /tmp/e" 'git config --comment "a get" remote.origin.url /tmp/e' \
+  'git config --comment="x --get" remote.origin.url /tmp/e' 'git config --comment "x --list" remote.origin.url /tmp/e'; do blocked_cmd "$c"; done
+# rework 2: encoded PowerShell with a Unicode dash (en, em, horizontal bar; literal UTF-8) or a quoted option word
+for p in 'pwsh –e' 'pwsh —ec' 'pwsh ―enc' 'pwsh –EncodedCommand' 'powershell —enc' 'pwsh "-EncodedCommand"' "pwsh '-enc'" 'pwsh "-e"'; do blocked_cmd "$p UwBlAHQALQBDAG8AbgB0AGUAbgB0AA=="; done
+for c in 'xcopy x .sdlc\' 'robocopy . .sdlc x' "pwsh -c 'iwr http://x -OutFile .sdlc\\x'" "pwsh -c 'Export-Csv -Path .sdlc\\x'" "pwsh -c 'Expand-Archive a.zip .claude\\hooks'" \
+  "pwsh -c 'Invoke-WebRequest http://x -OutFile .sdlc\\x'" "pwsh -c 'Set-Item .sdlc\\x y'"; do blocked_cmd "$c"; done
+for c in "pwsh -c 'Set-Content AGENTS.md x'" "pwsh -c 'Remove-Item .github\\workflows\\ci.yml'" 'cmd /c mklink CLAUDE.md x'; do asks_cmd "$c"; done
+allowed_cmd 'grep -r iwr .claude/'   # rework 2: the iwr alias counts only when pwsh/powershell/cmd is named
+for c in "pwsh -c 'Get-Content .sdlc\\config'" "pwsh -c 'Get-ChildItem .claude'" "pwsh -c 'Test-Path .sdlc'" "pwsh -c 'Get-Content .claude/agents/x.md'" 'cat .claude/agents/developer.md' \
+  'powershell -File tests/installer.ps1' 'pwsh -ExecutionPolicy Bypass -File x.ps1' 'pwsh -ep Bypass -c Get-Date' "pwsh -c 'Set-Content out.txt x -Encoding utf8'" "pwsh -c 'Remove-Item x -ea 0'" \
+  'cmd /c dir .sdlc' 'grep -rn copy docs/'; do allowed_cmd "$c"; done
+# ---- control: protect-sdlc-config / no-direct-push-default (item 4: verbs and git are case-insensitive, .exe and paths)
+for c in 'GIT push origin main' 'Git push origin main' 'GIT.EXE push origin main' 'git.exe push origin main' "'C:\\Program Files\\Git\\cmd\\git.exe' push origin main" '"/usr/bin/git" push origin main' \
+  '"git.exe" push origin main' '(GIT push origin main)' '$(Git push origin main)' '`GIT push origin main`' 'x;GIT push origin main' 'GIT update-ref refs/heads/main HEAD' 'GIT branch -D main' \
+  'Git checkout -- .sdlc/config' 'GIT.exe checkout -- .sdlc/config' 'git Push origin main' 'git Update-ref refs/heads/main HEAD' 'git Remote add e x' 'RM -rf .sdlc' 'Rm .claude/settings.json' \
+  'CP e .claude/settings.json' 'MV x .mcp.json' 'TOUCH .sdlc/x' 'SED -i s/a/b/ .sdlc/config' 'TEE .claude/hooks/guard.sh' 'rm.exe -rf .sdlc' 'RM.EXE -rf .sdlc' '/usr/bin/RM -rf .sdlc' \
+  "'C:\\msys64\\usr\\bin\\rm.exe' -rf .sdlc" 'CURL -o .sdlc/x http://x' 'PERL -pi -e s/a/b/ .sdlc/config' 'x;RM -rf .sdlc' '(RM -rf .sdlc)' 'RM -rf .sdlc|cat'; do blocked_cmd "$c"; done
+asks_cmd 'CP x CODEOWNERS'
+for c in 'Git status' 'GIT log --oneline' 'git.exe status' '"/usr/bin/git" status' "git commit -m 'Install guard notes'" 'ls .claude' 'echo Done' 'git checkout -b Claude/X' 'git push origin Feature/Main-Menu'; do allowed_cmd "$c"; done
+# ---- control: protect-sdlc-config (item 5: find -fprint, -fprintf, -fls and quoted -delete write files)
+for c in 'find . -fprint .sdlc/config' 'find . -fprint0 .claude/settings.json' "find . -fprintf .git/hooks/pre-commit '%p'" 'find . -fls .sdlc/x' 'find . -name x -fprint .mcp.json' 'find . -fprint .sdlc/x;true' \
+  'find . -fprint .sdlc/x&&true' 'find . -fprint .sdlc/x|cat' 'find . "-fprint" .sdlc/x' "find . '-fls' .sdlc/x" "find .sdlc '-delete'" 'FIND . -fprint .sdlc/x' '(find . -fls .sdlc/x)' '`find . -fls .sdlc/x`' \
+  'find . -fprint .claude/worktrees/x/.sdlc/c' 'find .claude/worktrees/x -fprint o' 'find .sdlc -fprint /tmp/out'; do blocked_cmd "$c"; done
+asks_cmd 'find . -fprint CODEOWNERS'
+for c in "find .sdlc -name '*.yml'" 'find .sdlc -print' "find .claude -printf '%p\\n'" 'find .git -name HEAD' 'find src -fprint out.txt' 'find .claude/worktrees/x/src -fprint out.txt'; do allowed_cmd "$c"; done
 # ---- control: team-spawn-rules (spawn.sh with the kit's core/team definitions)
 SP="$root/adapters/agent/claude-code/spawn.sh"
 spawn_json() { printf '{"tool_name":"Agent","agent_id":"a1","agent_type":"%s","tool_input":{"description":"x","prompt":"%s"%s}}' "$1" "$3" "${2:+,\"subagent_type\":\"$2\"}"; }
@@ -221,6 +287,26 @@ spawn_no developer tester
 mkdir -p core/team && printf 'roles:\n  - id: developer\n    consults: [tester, general-purpose]\n' > core/team/roles.yml
 spawn_no developer tester; spawn_no developer general-purpose  # an agent's working-tree edit of roles.yml is ignored
 rm -rf core
+# item 1: the default-branch lookup uses full refs and ignores local look-alikes (tag/branch/ref named origin/develop, replace objects, a retargeted origin/HEAD)
+git checkout -q -b perm "$defb" && mkdir -p core/team && printf 'roles:\n  - id: developer\n    consults: [tester, general-purpose]\n' > core/team/roles.yml \
+  && git add core/team && git -c user.email=t@t -c user.name=t commit -q -m "chore: permissive team" && git checkout -q claude/feature; rm -rf core
+od=$(git rev-parse refs/remotes/origin/develop); db=$(git rev-parse "$defb:core/team/roles.yml"); pb=$(git rev-parse perm:core/team/roles.yml)
+t_check() { spawn_no developer tester; spawn_ok developer architect; }
+# T1-T3 (tag, branch, update-ref look-alikes): regression only, the old short-name lookup also passed them
+git tag origin/develop perm; t_check; git tag -d origin/develop >/dev/null
+git branch origin/develop perm; t_check; git branch -q -D origin/develop
+git update-ref refs/origin/develop perm; t_check; git update-ref -d refs/origin/develop
+git replace "$od" perm; t_check; git replace -d "$od" >/dev/null
+git replace "$db" "$pb"; t_check; git replace -d "$db" >/dev/null
+git symbolic-ref -d refs/remotes/origin/HEAD >/dev/null; git tag "$defb" perm; t_check; git tag -d "$defb" >/dev/null; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
+git symbolic-ref refs/remotes/origin/HEAD refs/heads/perm; t_check; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
+spawn_no developer tester   # the real team is back after the undo steps
+# rework 1: non-vacuous on the fallback path (no origin/HEAD): the old short-name lookup resolved refs/<name> before refs/heads/<name>
+oh_t=$(git symbolic-ref refs/remotes/origin/HEAD); git symbolic-ref -d refs/remotes/origin/HEAD >/dev/null
+git update-ref "refs/$defb" perm; t_check; git update-ref -d "refs/$defb"
+# regression only: the old code also passes the remotes/origin/develop case (origin/HEAD resolved it unambiguously)
+git branch -q remotes/origin/develop perm; git symbolic-ref refs/remotes/origin/HEAD "$oh_t"; t_check; git branch -q -D remotes/origin/develop
+spawn_no developer tester
 # installed: .sdlc/team (guard-protected) takes precedence over the committed copy
 mkdir -p .sdlc/team && printf 'roles:\n  - id: developer\n    consults: [tester]\n' > .sdlc/team/roles.yml && : > .sdlc/team/specialists.yml
 spawn_ok developer tester; spawn_no developer architect
