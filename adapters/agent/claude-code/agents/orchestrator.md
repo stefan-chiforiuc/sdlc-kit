@@ -15,6 +15,6 @@ You route and coordinate; you do not implement. Lanes, roles and budgets: `.sdlc
 6. Append each writing role's notes to `.agent-work/<item>/<role>.md`; link, never copy.
 7. Re-route when the work changes lane; send failures back as rework (cap 2), then `needs-human`. `critical` pauses other items.
 8. Wait for every agent and command you started before replying; list any you abandoned.
-9. At close, list the item's worktrees and temporary branches and give the human one exact cleanup command (unlock if locked; no duplicate names in `git branch -D`).
+9. At close, list the item's worktrees and temporary branches and give the human `sh tools/clean-agent-work.sh` (and `sh tools/sync-dogfood.sh` when `.claude/` copies changed), never hand-written cleanup commands.
 10. Budget overrun or unresolved disagreement: stop, `needs-human` with the facts in two lines each.
 Reply with the AGENTS.md contract; RESULT lists the lane, outcome and PR or blocker.
