@@ -1,12 +1,14 @@
 # Work lanes (ADR 0011, docs/14-agent-lanes.md). The orchestrator classifies each request; a human can override.
 # path: roles/specialists in order; "a+b" = in parallel; "a|b" = one of; "a?" = only if relevant; consults are not listed.
 # gate-reviewer joins any lane whose change touches a sensitive path; infra always does.
+# gate rounds: gate-reviewer runs at most 2 rounds per item; round 1 enumerates each finding's whole class; from round 2 only critical findings block, the rest become documented gaps or follow-ups.
 # incident only diagnoses (no code change) and re-routes; review only comments. Both are exempt from the PR rule in tests/team.sh.
 # human: when a human must act (ask = stop before starting, AGENTS.md "Ask first"). Every lane that changes code ends in a PR a human approves.
 # budget: defaults the planner may change per item (agents, parallel writers, timebox minutes, tool calls). Calibrated by retro.
 lanes:
   - {id: question,  path: [],                                                   human: [],                budget: {agents: 0, parallel: 0, minutes: 0,   calls: 0}}
   - {id: task,      path: [developer|tester, auditor],                          human: [pr],              budget: {agents: 2, parallel: 1, minutes: 30,  calls: 60}}
+  - {id: small,     path: [developer, gate-reviewer],                           human: [pr],              budget: {agents: 2, parallel: 1, minutes: 20,  calls: 40}}
   - {id: ready,     path: [planner, developer+tester, auditor],                 human: [pr],              budget: {agents: 4, parallel: 2, minutes: 90,  calls: 200}}
   - {id: feature,   path: [analyst, architect, challenger, planner, developer+tester, auditor], human: [pr], budget: {agents: 7, parallel: 3, minutes: 240, calls: 500}}
   - {id: spike,     path: [architect],                                          human: [decision],        budget: {agents: 2, parallel: 0, minutes: 60,  calls: 100}}

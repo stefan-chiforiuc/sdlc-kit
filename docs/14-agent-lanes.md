@@ -6,6 +6,7 @@ The orchestrator puts every request in one lane (`core/team/lanes.yml`); a human
 |---|---|---|---|
 | question | information only | main session answers, no agents | - |
 | task | clear and small | developer or tester -> auditor | PR |
+| small | docs, small test edits, agent .md files | developer -> gate-reviewer (no planner, tester or auditor) | PR |
 | ready | already specified and planned | planner -> developer+tester -> auditor | PR |
 | feature | new or unclear | analyst -> architect -> challenger -> planner -> developer+tester -> auditor | PR |
 | spike | feasibility unknown | architect (+specialist), timeboxed; code discarded; output an ADR or decision | decides |
