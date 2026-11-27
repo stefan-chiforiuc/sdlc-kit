@@ -8,6 +8,7 @@
 lanes:
   - {id: question,  path: [],                                                   human: [],                budget: {agents: 0, parallel: 0, minutes: 0,   calls: 0}}
   - {id: task,      path: [developer|tester, auditor],                          human: [pr],              budget: {agents: 2, parallel: 1, minutes: 30,  calls: 60}}
+  - {id: small,     path: [developer, gate-reviewer],                           human: [pr],              budget: {agents: 2, parallel: 1, minutes: 20,  calls: 40}}
   - {id: ready,     path: [planner, developer+tester, auditor],                 human: [pr],              budget: {agents: 4, parallel: 2, minutes: 90,  calls: 200}}
   - {id: feature,   path: [analyst, architect, challenger, planner, developer+tester, auditor], human: [pr], budget: {agents: 7, parallel: 3, minutes: 240, calls: 500}}
   - {id: spike,     path: [architect],                                          human: [decision],        budget: {agents: 2, parallel: 0, minutes: 60,  calls: 100}}
