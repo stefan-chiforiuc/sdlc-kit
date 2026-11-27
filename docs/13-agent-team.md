@@ -36,8 +36,8 @@ Specialists (`core/team/specialists.yml`, on demand, advise only): `ux`, `perf`,
 - Specialists' Claude Code files live in `adapters/agent/claude-code/agents/specialists/` and install flat as `.claude/agents/<id>.md` (subdirectory discovery not verified).
 
 ## Toil scripts (human-run)
-- `sh tools/clean-agent-work.sh [repo-root]`: unlocks and removes `.claude/worktrees/agent-*`, prunes, deletes `worktree-agent-*` branches. Keeps the current branch, main and `claude/*`; developer-chosen branch names are not touched.
-- `sh tools/sync-dogfood.sh [repo-root]`: copies the adapter guard, spawn hook and agents into `.claude/` and `cmp`s each; skips gate-reviewer.md (the repo copy differs on purpose), like tests/run-all.sh.
+- `sh tools/clean-agent-work.sh [--force] [repo-root]`: covers every item's `.claude/worktrees/agent-*`, so run it only when no other item is in flight. Default skips locked or dirty worktrees and uses `branch -d` (unmerged kept, reported); `--force` unlocks, removes and `branch -D`s. Keeps the current branch, main and `claude/*`; developer-chosen branch names are not touched.
+- `sh tools/sync-dogfood.sh [repo-root]`: run after the PR merges, on the default branch; refuses if the adapter dir differs from it, on specialist/team name collisions and on stale `.claude/agents` files. Copies the adapter guard, spawn hook and agents into `.claude/`; skips gate-reviewer.md (the repo copy differs on purpose), like tests/run-all.sh.
 
 ## Limits
 Instructions (front desk, lanes, contract, "gate-reviewer joins sensitive changes") are advisory: a model can ignore them; CODEOWNERS and hooks enforce. Server-side gates and human approval stay the real control.

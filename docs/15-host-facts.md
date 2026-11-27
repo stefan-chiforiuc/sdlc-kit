@@ -9,7 +9,7 @@ Known limits of this host. Agents read this first and state the relevant limits 
 | pwsh runs refused by the permission classifier | `tests/installer.ps1` |
 | MSYS `ln -s` copies, never links | symlink-based tests |
 
-Runnable here: `sh tests/team.sh`, `sh tests/agent-claude.sh`, `sh tests/installer.sh`. Never report a blocked check as passed; name it as not run.
+Runnable here: `sh tests/team.sh`, `sh tests/toil.sh`, `sh tests/agent-claude.sh`, `sh tests/installer.sh`. Never report a blocked check as passed; name it as not run.
 
 ## Getting OPA (human action)
 `tools/get-opa.sh` is Linux amd64 only (pinned v1.22.4). On Windows:
