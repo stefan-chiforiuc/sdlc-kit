@@ -34,5 +34,6 @@ Known gaps (guard is a seatbelt, not a boundary):
 - The block path was confirmed live once; "ask" and the rest were tested with sample hook JSON only.
 - `check` wiring is a structural grep in `sdlc.sh` (exact JSON parsing in `sdlc.ps1`, unverified). `.sdlc/config` is editable, so an installed guard is checked even if `agent=` omits it.
 - A modified guard fails `check` (hash-tracked); a human changes it in a reviewed PR. In this repo the guard also protects its own copy, so syncing it needs a human.
+- Guard freeze (ADR 0012): no more bypass-hunting. Known false positives, kept on purpose: the last protected-path check blocks (a) `cd <path naming .claude>` plus any `>` redirect anywhere in the command, even after a read-only loop there, and (b) a write-verb word (`tar`, `install`, `python`, ...) in a heredoc body next to `.claude`, because the body of `sh <<EOF` can run. Work around: split the command, or use the Write tool.
 
 Add an agent: `adapters/agent/<name>/manifest.yml` declaring all controls (+ files), wire it into both installers' `--agent` list and `check`.

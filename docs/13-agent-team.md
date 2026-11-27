@@ -35,6 +35,10 @@ Specialists (`core/team/specialists.yml`, on demand, advise only): `ux`, `perf`,
 - Worktrees are created under `.claude/worktrees/` (observed 2026-11-22).
 - Specialists' Claude Code files live in `adapters/agent/claude-code/agents/specialists/` and install flat as `.claude/agents/<id>.md` (subdirectory discovery not verified).
 
+## Toil scripts (human-run)
+- `sh tools/clean-agent-work.sh [repo-root]`: unlocks and removes `.claude/worktrees/agent-*`, prunes, deletes `worktree-agent-*` branches. Keeps the current branch, main and `claude/*`; developer-chosen branch names are not touched.
+- `sh tools/sync-dogfood.sh [repo-root]`: copies the adapter guard, spawn hook and agents into `.claude/` and `cmp`s each; skips gate-reviewer.md (the repo copy differs on purpose), like tests/run-all.sh.
+
 ## Limits
 Instructions (front desk, lanes, contract, "gate-reviewer joins sensitive changes") are advisory: a model can ignore them; CODEOWNERS and hooks enforce. Server-side gates and human approval stay the real control.
 - `spawn.sh` is active once the installer installs a team (`--team core|full`, the default with `--agent claude`; `.sdlc/team/`, guard-protected) and is a no-op on a fresh `--team none` install. The installer never deletes files: after `init --team none` over an earlier core/full install, `.sdlc/team/` stays on disk, spawn.sh still reads it (it uses `.sdlc/team/` whenever present; precedence tested in tests/agent-claude.sh), and `check` fails ("exists but is not tracked") until you remove it or re-run `init --team core`. In the kit repo it reads `core/team/` as committed on the default branch, so an agent's working-tree edit cannot widen its own rules; it reads full refs (`refs/remotes/origin/*` via origin/HEAD, else `refs/heads/main|master`) with replace objects off, but still trusts those local refs, which an agent with Bash could move - the guard blocks the common ref moves only partially (docs/11).

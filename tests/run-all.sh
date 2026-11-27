@@ -49,6 +49,7 @@ done
 [ $ac -eq 0 ] && ok "agent adapter contract"
 # agent team (ADR 0011): roles, lanes and specialists are consistent
 sh tests/team.sh >/dev/null && ok "agent team definitions" || bad "agent team definitions"
+sh tests/toil.sh >/dev/null && ok "toil scripts" || bad "toil scripts"
 # dogfood: this repo's Claude guard is the adapter's guard (single source of truth)
 cmp -s adapters/agent/claude-code/guard.sh .claude/hooks/guard.sh && ok "repo guard == adapter guard" || bad "repo guard differs from adapters/agent/claude-code/guard.sh"
 cmp -s adapters/agent/claude-code/spawn.sh .claude/hooks/spawn.sh && python3 -c '
