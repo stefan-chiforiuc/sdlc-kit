@@ -1,0 +1,5 @@
+# Reviewed false positives (docs/08-gates.md): fake credentials used as test fixtures in old commits; history is not rewritten.
+# Fingerprint = commit:file:rule:line. Add entries only after a human has looked at the finding.
+ce5041ffaa0557b135de822cd270dcb5ef5a5be4:tests/github-adapter.sh:generic-api-key:62
+dc646b275dc575d6f7373ed77ff96028962f4c7c:tests/audit.sh:curl-auth-header:27
+dc646b275dc575d6f7373ed77ff96028962f4c7c:tests/audit.sh:curl-auth-user:22

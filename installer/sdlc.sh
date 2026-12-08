@@ -40,9 +40,9 @@ hash() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' 
 manifest="$target/.sdlc/MANIFEST"
 # refuse to write through symlinks: no existing path component under the target may be a symlink
 nolink() {
-  _p=$target; _ifs=$IFS; IFS=/; set -f
-  for _c in $1; do _p="$_p/$_c"; if [ -L "$_p" ]; then IFS=$_ifs; set -- "$_p"; die "refusing: $1 is a symlink"; fi; done
-  IFS=$_ifs; set +f; return 0
+  _p=$target; _ifs=$IFS; IFS=/; set -f # nosemgrep: bash.lang.security.ifs-tampering.ifs-tampering
+  for _c in $1; do _p="$_p/$_c"; if [ -L "$_p" ]; then IFS=$_ifs; set -- "$_p"; die "refusing: $1 is a symlink"; fi; done # nosemgrep: bash.lang.security.ifs-tampering.ifs-tampering
+  IFS=$_ifs; set +f; return 0 # nosemgrep: bash.lang.security.ifs-tampering.ifs-tampering
 }
 oldhash() { [ -f "$manifest" ] && awk -v f="$1" '$2==f{print $1; exit}' "$manifest"; }
 
