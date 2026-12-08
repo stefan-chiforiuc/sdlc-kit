@@ -1,0 +1,30 @@
+name: release-attest
+# On a version tag: build the release archive and attach a signed build-provenance attestation (GitHub Artifact Attestations).
+# Creates no GitHub Release; it attests only "this archive was built from this commit by this workflow" for any pushed `v*` tag (protect tags with a ruleset to limit who can mint one); the maintainer's signed release (docs/12) stays the human step.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the archive
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          git archive --format=tar.gz --prefix="sdlc-kit-${GITHUB_REF_NAME}/" -o "$RUNNER_TEMP/out/sdlc-kit-${GITHUB_REF_NAME}.tar.gz" "$GITHUB_SHA"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/out/sdlc-kit-*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-archive
+          path: ${{ runner.temp }}/out/
