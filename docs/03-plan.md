@@ -26,6 +26,7 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 5. Release: protected environment, human approver, provenance attached.
 
 ## Open questions
+- Server-side gates are not live on any repository yet: this repo is private on a free plan (rulesets and branch protection answer 403). Decision pending: make it public (LICENSE is MIT; commit metadata holds a personal address, see the audit in the PR), or a plan that supports them. `apply`/`check` exit 3 on this (ADR 0013).
 - Windows: `tools/get-opa.ps1` so `tests/run-all.sh` can run on Windows; test `sdlc.ps1` symlink refusal (needs Developer Mode).
 - Phase 7 deferred items: Sigstore/SLSA L3 builds and OpenSSF Scorecard (need CI/network; Scorecard output schema unverified), shipping the agent audit log to a central store, running release scripts on Windows.
 - Deploy-target adapters (OIDC, cloud/k8s checks) on top of environments, strict CI scanners, live end-to-end test of the Claude guard in a real session, verify Cursor/Codex instruction formats when docs are reachable.
