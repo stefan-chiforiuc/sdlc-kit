@@ -44,7 +44,7 @@ chmod +x "$tmp/stubs/"*
 sc() { env PATH="$tmp/stubs:$tmp/bin" STUB_LOG="$tmp/stub.log" "$@"; }
 S="$root/core/gates"; : > "$tmp/stub.log"
 newrepo; o=$(sc sh $S/secrets.sh 2>&1); rc=$?
-[ $rc -eq 0 ] && grep -q '^git --redact --no-banner' "$tmp/stub.log" && ok "secrets: the current 'gitleaks git' command is used" || bad "secrets uses gitleaks git ($rc: $o)"
+[ $rc -eq 0 ] && grep -q '^git --redact --verbose --no-banner' "$tmp/stub.log" && ok "secrets: the current 'gitleaks git' command is used" || bad "secrets uses gitleaks git ($rc: $o)"
 : > "$tmp/stub.log"; o=$(sc STUB_GL_NEW=0 sh $S/secrets.sh 2>&1); rc=$?
 [ $rc -eq 0 ] && grep -q '^detect --source' "$tmp/stub.log" && ok "secrets: falls back to 'gitleaks detect' on old releases" || bad "secrets detect fallback ($rc: $o)"
 o=$(sc STUB_GL_RC=1 sh $S/secrets.sh 2>&1); rc=$?; [ $rc -eq 1 ] && printf '%s' "$o" | grep -q "gitleaks found issues" && ok "secrets: gitleaks findings fail the gate" || bad "secrets findings ($rc: $o)"

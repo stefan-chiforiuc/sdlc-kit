@@ -9,6 +9,6 @@ for tree in "" "$(git rev-parse -q --verify HEAD 2>/dev/null)"; do
 done
 command -v gitleaks >/dev/null 2>&1 || { echo "baseline ok; gitleaks missing"; exit 3; }
 # 'gitleaks git' is the current command; 'detect' is deprecated but is all that releases before 8.19 have
-if gitleaks git --help >/dev/null 2>&1; then glo=$(gitleaks git --redact --no-banner . 2>&1)
-else glo=$(gitleaks detect --source . --redact --no-banner 2>&1); fi || { echo "gitleaks found issues"; echo "$glo" | head -40; exit 1; }
+if gitleaks git --help >/dev/null 2>&1; then glo=$(gitleaks git --redact --verbose --no-banner . 2>&1)
+else glo=$(gitleaks detect --source . --redact --verbose --no-banner 2>&1); fi || { echo "gitleaks found issues"; echo "$glo" | head -80; exit 1; }
 echo "baseline + gitleaks ok"
