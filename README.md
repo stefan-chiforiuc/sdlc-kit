@@ -47,8 +47,8 @@ Windows PowerShell: `installer\sdlc.ps1` mirrors the shell installer but is **un
 - History: `sh .sdlc/release/audit-report.sh` shows how much is agent-assisted.
 
 ## Honest status
-Verified here (Linux, `sh tests/run-all.sh`): policy rules, gates, hooks, installer, GitHub adapter (offline, stub `curl`), Claude guard (sample hook input), release signing and verification (real OpenSSH keys).
-Not verified: Windows, a live end-to-end Claude session beyond one confirmed block, hosted CI (workflow exists, no runner credits), Cursor/Codex formats, applying rulesets to a live repo.
+Verified here (Linux, `sh tests/run-all.sh`): policy rules, gates, hooks, installer, GitHub adapter (offline, stub `curl`, incl. plan-limit handling), Claude guard (sample hook input), release signing and verification (real OpenSSH keys). The PowerShell installer is verified on Windows PowerShell 5.1 and 7.6.
+Not verified: gates, hooks and release scripts on Windows beyond the installer, a live end-to-end Claude session beyond one confirmed block, hosted CI on the now-public repo (workflow exists, not yet confirmed green), Cursor/Codex formats, applying rulesets to a live repo (first planned on this repo, see the plan).
 Agent-side controls are labelled `enforced` / `partial` / `advisory` / `unsupported`; client hooks are `partial` at best. Releases carry a self-attested statement, not SLSA.
 
 ## Docs
@@ -67,6 +67,9 @@ Start with [what is the SDLC](docs/01-what-is-sdlc.md) and [principles](docs/02-
 | [14-agent-lanes](docs/14-agent-lanes.md) | Lanes, Ready/Done, budgets, re-routing |
 | [15-host-facts](docs/15-host-facts.md) | Known host limits, getting OPA and Python on Windows |
 | [07-self-review](docs/07-self-review.md), [adr/](docs/adr) | Audit of our own work; decisions |
+
+## License
+MIT, see [LICENSE](LICENSE).
 
 ## Working on the kit
 `sh tools/get-opa.sh` (pinned, checksum-verified), then `OPA=<path> sh tests/run-all.sh` must print `HARNESS PASS` before a phase closes. Needs `ssh-keygen` for the release tests. Conventions: [docs/CONVENTIONS.md](docs/CONVENTIONS.md). Add a platform, agent, stack or deploy adapter by dropping a folder with a manifest under `adapters/` ([architecture](docs/05-architecture.md)).

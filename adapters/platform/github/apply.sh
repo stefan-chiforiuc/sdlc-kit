@@ -28,6 +28,15 @@ if [ -n "$SDLC_BREAK_GLASS_TEAM_ID" ]; then
 fi
 # all substituted values are validated above, newlines rejected (digits, [A-Za-z0-9._/ -], fixed JSON), so sed delimiter '#' and '&' cannot occur
 render() { sed -e "s#__APPROVALS__#$approvals#" -e "s#__LASTPUSH__#$lastpush#" -e "s#__CHECKS__#$checks#" -e "s#__BYPASS__#$bypass#" "$here/ruleset.tpl.json"; }
+# Capability probe (ADR 0013): stop with exit 3 before changing anything when the repository's plan cannot enforce rulesets at all
+# (GitHub: free private repos get HTTP 403 'Upgrade to GitHub Pro or make this repository public'). Exit 3 = "cannot be enforced here", distinct from drift (1).
+probe_plan() {
+  perr=$(call GET "/repos/$repo/rulesets" 2>&1 >/dev/null); prc=$?
+  if [ $prc -eq 3 ]; then printf '%s\n' "$perr" >&2; echo "FAIL server-side gates cannot be enforced on $repo with its current plan/visibility. Nothing was changed. Options: make the repository public, or move to a plan that supports rulesets (docs/09)." >&2; exit 3; fi
+  # any other failure (bad token, 5xx, network): we cannot tell what exists, so never go on to POST a possible duplicate
+  if [ $prc -ne 0 ]; then printf '%s\n' "$perr" >&2; echo "FAIL cannot read the rulesets of $repo (see above). Nothing was changed." >&2; exit 1; fi
+  return 0
+}
 rid() { call GET "/repos/$repo/rulesets" | tr '{' '\n' | grep '"name":"sdlc-default-branch"' | sed -E 's/.*"id":([0-9]+).*/\1/' | head -1; }
 
 # ---- deployment environments (ADR 0010): a human reviewer must approve before a job that targets the environment can deploy
@@ -59,17 +68,25 @@ case "$1" in
       echo; echo "# environment '$e': reviewers=$envrev prevent_self_review=$selfrev wait_timer=$wait min, deploy only from protected branches"; [ -n "$envnote" ] && echo "# $envnote"
       echo "# would PUT $api/repos/$repo/environments/$e (needs Administration:write, run by a human admin)"; envbody
     done
-    [ -n "$envs" ] || echo "# no deployment environments configured (set SDLC_ENVIRONMENTS and SDLC_ENV_REVIEWERS to gate deploys on a human reviewer)" ;;
+    [ -n "$envs" ] || echo "# no deployment environments configured (set SDLC_ENVIRONMENTS and SDLC_ENV_REVIEWERS to gate deploys on a human reviewer)"
+    echo "# plan note: rulesets need a public repo or GitHub Pro/Team/Enterprise; environment reviewers and wait timers need a public repo or GitHub Enterprise. 'check' and 'apply' probe the live repo and exit 3 when it cannot enforce them (docs/09)." ;;
   apply)
-    [ "$2" = "--yes" ] || die "refusing without --yes (run 'plan' first and review)"; need_token
+    [ "$2" = "--yes" ] || die "refusing without --yes (run 'plan' first and review)"; need_token; probe_plan
     id=$(rid); body=$(render)
     if [ -n "$id" ]; then call PUT "/repos/$repo/rulesets/$id" "$body" >/dev/null && echo "updated ruleset $id" || die "could not update ruleset $id (nothing else was applied)"
     else call POST "/repos/$repo/rulesets" "$body" >/dev/null && echo "created ruleset" || die "could not create ruleset (nothing else was applied)"; fi
-    for e in $envs; do call PUT "/repos/$repo/environments/$e" "$(envbody)" >/dev/null && echo "configured environment $e" || die "could not configure environment $e (the ruleset WAS applied; re-run apply after fixing)"; done ;;
+    for e in $envs; do
+      call PUT "/repos/$repo/environments/$e" "$(envbody)" >/dev/null; erc=$?
+      [ $erc -eq 0 ] && { echo "configured environment $e"; continue; }
+      [ $erc -eq 3 ] && { echo "apply: environment $e: plan limit (the ruleset WAS applied). Environment reviewers need a public repo or GitHub Enterprise." >&2; exit 3; }
+      die "could not configure environment $e (the ruleset WAS applied; re-run apply after fixing). If the API message above names the billing plan: environment reviewers on private repos need GitHub Enterprise."
+    done ;;
   check)
     need_token; fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
+    probe_plan
     id=$(rid); [ -n "$id" ] || { echo "FAIL ruleset sdlc-default-branch missing"; exit 1; }
-    r=$(call GET "/repos/$repo/rulesets/$id" | tr -d ' \n') || { echo "FAIL cannot read ruleset"; exit 1; }
+    raw=$(call GET "/repos/$repo/rulesets/$id") || { echo "FAIL cannot read ruleset $id"; exit 1; }
+    r=$(printf '%s' "$raw" | tr -d ' \n')
     has() { echo "$r" | grep -Eq "$1"; }
     pr=$(echo "$r" | sed 's/{"type":/\
 {"type":/g' | grep '^{"type":"pull_request"')
@@ -101,7 +118,9 @@ case "$1" in
     # deployment environments: reviewers are exactly the configured humans, none is an agent, self-review and delay follow the profile, only protected branches deploy
     if [ -z "$envs" ] && [ "$SDLC_NO_DEPLOY" != 1 ]; then bad "set SDLC_ENVIRONMENTS (or SDLC_NO_DEPLOY=1 if nothing is deployed): the deploy approval gate would be unchecked"; fi
     for e in $envs; do
-      er=$(call GET "/repos/$repo/environments/$e" 2>/dev/null | tr -d ' \n'); [ -n "$er" ] || { bad "environment $e: cannot read it (missing, or no access)"; continue; }
+      er=$(call GET "/repos/$repo/environments/$e" 2>/dev/null); erc=$?
+      [ $erc -ne 3 ] || { bad "environment $e: PLAN LIMIT: environment reviewers need a public repo or GitHub Enterprise"; continue; }
+      er=$(printf '%s' "$er" | tr -d ' \n'); [ -n "$er" ] || { bad "environment $e: cannot read it (missing, or no access)"; continue; }
       ehas() { echo "$er" | grep -Eq "$1"; }
       ehas '"type":"required_reviewers"' && ok "environment $e: required reviewers rule" || bad "environment $e: no required reviewers rule"
       rv=$(echo "$er" | sed 's/{"type":"User","reviewer":/\

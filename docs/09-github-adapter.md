@@ -27,7 +27,19 @@ Deploy approvals (ADR 0010): each environment gets the exact reviewers you list,
     permissions: { id-token: write }   # prefer OIDC to long-lived cloud secrets
 ```
 Safety: env values are validated (no JSON/sed injection), `SDLC_API` must be https, the token is sent via a private header file (not argv), `check` fails when it cannot verify something (API error, hidden bypass list).
-Limits: the kit does not write deploy workflows; agents' team membership is not checked; the admin-bypass setting and paid-plan requirements for private repos are not verified; the agent guard hook is a heuristic (never give agents an admin token); sed/grep need GNU or Git Bash (macOS untested); agent-admin check uses unverified `role_name` values and misses custom roles/team grants; `check` is a drift check, not a full diff.
+Limits: the kit does not write deploy workflows; agents' team membership is not checked; the admin-bypass setting is not verified; the agent guard hook is a heuristic (never give agents an admin token); sed/grep need GNU or Git Bash (macOS untested); agent-admin check uses unverified `role_name` values and misses custom roles/team grants; `check` is a drift check, not a full diff.
+
+## Plan limits and exit codes (ADR 0013)
+GitHub gates these features by plan and visibility (docs, verified 2026-12-08):
+
+| Feature | Public repo | Private repo |
+|---|---|---|
+| Rulesets | all plans | Pro, Team, Enterprise |
+| Environment required reviewers, wait timer | all plans | Enterprise only |
+
+`apply` and `check` probe the live repo first. When GitHub answers `403 Upgrade to GitHub Pro or make this repository public`, they print the API message plus a hint and **exit 3** ("cannot be enforced here") without changing anything; 1 means drift or failure, 0 means all good. A bad token is reported as its own HTTP 401, not as a plan limit; the plan-limit wording only counts on a 403. Any other probe failure exits 1 without changes, and a redirect (3xx) is a failure. In `check`, an environment plan limit is a named FAIL line (exit 1); only `apply` exits 3 for it. `plan` is offline and only prints a plan note.
+
+Order for a first application: (1) the required check (default `harness`) is green on the default branch, or merges are blocked; (2) `plan`, review; (3) `apply --yes` with an admin token you create and delete; (4) `check`.
 
 Check before applying to a live repo:
 - Linear history forces squash/rebase merges (this repo currently uses merge commits).
