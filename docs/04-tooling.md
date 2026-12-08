@@ -30,6 +30,11 @@ Candidates, not final. Versions and current status must be verified before adopt
 
 Consequence: client-side guards are convenience; server-side rules (Phase 3) are the gate.
 
+## Pin policy (ADR 0014)
+- Actions: full commit SHA plus `# vX.Y.Z`; `core/gates/deps.sh` and the harness enforce it.
+- Scanners in CI: `tools/get-scanners.sh DEST` installs gitleaks, osv-scanner and syft at pinned versions with SHA-256 checks, and semgrep by version (no hash lock yet). Prints the `bin` dir.
+- Update by hand in a PR after `verify-tool` (new version, checksum from the upstream checksum file, license).
+
 ## Research notes
 Sources were mostly vendor blogs; treat as consensus signals, confirm in official docs:
 - [Agent guardrails and approval tiers (Always/Ask/Never)](https://apptension.com/guides/ai-coding-harness-setup-agents-md-mcp-and-team-guardrails)

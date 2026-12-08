@@ -26,5 +26,9 @@ Checks: signature by an allowed signer who is not an agent account, every hash, 
 - Optional Claude Code hook `audit.sh` (settings template wires it): one JSON line per tool-call attempt (with the subagent name as `agent`; the report counts calls per agent) in `.sdlc/out/agent-audit.jsonl` (git-ignored, 0600), common secret patterns redacted (assignments with token/secret/pass/key/auth names, URL credentials, `-u user:pass`, Bearer/Basic, AWS/GitHub/Slack keys, 32+ char strings; not exhaustive), ASCII-only, truncated. Records attempts, not whether the guard blocked them.
 - Limits: trailers are self-reported; the log is a local file (ship it to a central store for real audit); no tamper-proofing.
 
+## CI provenance and Scorecard (ADR 0014)
+- `release-attest.yml`: on a `v*` tag, builds the archive and attaches a GitHub build-provenance attestation (`gh attestation verify`). Complements the signed release; creates no GitHub Release. It attests only that the archive was built from that tag's commit by this workflow; protect `v*` tags with a ruleset. UNVERIFIED until the first tag.
+- `scorecard.yml`: OpenSSF Scorecard, weekly and on `main`, SARIF to code scanning. UNVERIFIED until the first run on `main`.
+
 ## Deferred
-Sigstore/SLSA L3 builds (need CI), OpenSSF Scorecard (needs network/CI; output schema not verified here), log shipping, Windows run of these scripts (Git Bash assumed; untested).
+SLSA L3 builds, log shipping, Windows run of these scripts (Git Bash assumed; untested).

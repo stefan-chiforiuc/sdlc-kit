@@ -48,7 +48,7 @@ Windows PowerShell: `installer\sdlc.ps1` mirrors the shell installer but is **un
 
 ## Honest status
 Verified here (Linux, `sh tests/run-all.sh`): policy rules, gates, hooks, installer, GitHub adapter (offline, stub `curl`, incl. plan-limit handling), Claude guard (sample hook input), release signing and verification (real OpenSSH keys). The PowerShell installer is verified on Windows PowerShell 5.1 and 7.6.
-Not verified: gates, hooks and release scripts on Windows beyond the installer, a live end-to-end Claude session beyond one confirmed block, hosted CI on the now-public repo (workflow exists, not yet confirmed green), Cursor/Codex formats, applying rulesets to a live repo (first planned on this repo, see the plan).
+Not verified: gates, hooks and release scripts on Windows beyond the installer, a live end-to-end Claude session beyond one confirmed block, hosted CI on the now-public repo (strict scanners, Scorecard and release attestation workflows exist, not yet confirmed green; see ADR 0014), Cursor/Codex formats, applying rulesets to a live repo (first planned on this repo, see the plan).
 Agent-side controls are labelled `enforced` / `partial` / `advisory` / `unsupported`; client hooks are `partial` at best. Releases carry a self-attested statement, not SLSA.
 
 ## Docs
