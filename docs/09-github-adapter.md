@@ -39,6 +39,8 @@ GitHub gates these features by plan and visibility (docs, verified 2026-12-08):
 
 `apply` and `check` probe the live repo first. When GitHub answers `403 Upgrade to GitHub Pro or make this repository public`, they print the API message plus a hint and **exit 3** ("cannot be enforced here") without changing anything; 1 means drift or failure, 0 means all good. A bad token is reported as its own HTTP 401, not as a plan limit; the plan-limit wording only counts on a 403. Any other probe failure exits 1 without changes, and a redirect (3xx) is a failure. In `check`, an environment plan limit is a named FAIL line (exit 1); only `apply` exits 3 for it. `plan` is offline and only prints a plan note.
 
+Order for a first application: (1) the required check (default `harness`) is green on the default branch, or merges are blocked; (2) `plan`, review; (3) `apply --yes` with an admin token you create and delete; (4) `check`.
+
 Check before applying to a live repo:
 - Linear history forces squash/rebase merges (this repo currently uses merge commits).
 - `team` needs 3 people; a lone maintainer should use `solo` (0 approvals) or the break-glass team.
