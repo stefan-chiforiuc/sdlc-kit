@@ -10,5 +10,5 @@ command -v semgrep >/dev/null 2>&1 || { echo "baseline ok; semgrep missing"; exi
 sargs=${SDLC_SEMGREP_ARGS:---config auto}
 printf '%s' "$sargs" | grep -Eq '^[A-Za-z0-9 ._/=:-]+$' || { echo "SDLC_SEMGREP_ARGS has invalid characters"; exit 1; }
 # shellcheck disable=SC2086
-semgrep $sargs --error --quiet . >/dev/null 2>&1 || { echo "semgrep findings"; exit 1; }
+smo=$(semgrep $sargs --error --quiet . 2>&1) || { echo "semgrep findings"; echo "$smo" | head -40; exit 1; }
 echo "baseline + semgrep ok"
