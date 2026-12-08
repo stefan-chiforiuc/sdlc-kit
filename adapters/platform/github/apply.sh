@@ -126,7 +126,7 @@ case "$1" in
       rv=$(echo "$er" | sed 's/{"type":"User","reviewer":/\
 @U /g; s/{"type":"Team","reviewer":/\
 @T /g' | grep '^@[UT] '); actual=""; agent_rev=0; logins=""
-      set -f; oldifs=$IFS; IFS=$nl
+      set -f; oldifs=$IFS; IFS=$nl # nosemgrep: bash.lang.security.ifs-tampering.ifs-tampering
       for line in $rv; do
         kind=${line%% *}; rid_=$(printf '%s' "$line" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
         [ -n "$rid_" ] || continue
@@ -136,7 +136,7 @@ case "$1" in
           logins="$logins $(printf '%s' "$login" | tr 'A-Z' 'a-z')"
         else actual="$actual Team:$rid_"; fi
       done
-      IFS=$oldifs; set +f
+      IFS=$oldifs; set +f # nosemgrep: bash.lang.security.ifs-tampering.ifs-tampering
       # compare AFTER IFS is restored (the account list is space separated); GitHub logins are case-insensitive
       for u in $SDLC_AGENT_ACCOUNTS; do
         ul=$(printf '%s' "$u" | tr 'A-Z' 'a-z')

@@ -80,12 +80,35 @@ rl=0; for l in $(grep -o ']([^)]*)' README.md | sed 's/^](//; s/)$//' | grep -v 
 grep -Eqi '@[a-z0-9_-]*(bot|agent)' core/templates/CODEOWNERS && bad "agent in CODEOWNERS" || ok "codeowners humans"
 # 7 agent harness: settings valid JSON, guard blocks bad calls, skills/agents present
 python3 -c 'import json;json.load(open(".claude/settings.json"))' 2>/dev/null && ok "claude settings json" || bad "claude settings json"
-g=".claude/hooks/guard.sh"
-printf '{"command":"git push origin main"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks push main" || bad "guard blocks push main"
-printf '{"command":"git commit --no-verify"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks no-verify" || bad "guard blocks no-verify"
-printf '{"command":"gh pr merge 1"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks merge" || bad "guard blocks merge"
-printf '{"command":"GITHUB_TOKEN=t sh adapters/platform/github/apply.sh apply --yes"}' | sh $g 2>/dev/null; [ $? -eq 2 ] && ok "guard blocks ruleset apply" || bad "guard blocks ruleset apply"
-printf '{"command":"git push -u origin claude/x"}' | sh $g 2>/dev/null; [ $? -eq 0 ] && ok "guard allows branch push" || bad "guard allows branch push"
+# The guard reads git state from its cwd (it blocks every push while the CURRENT branch is protected), so these checks run in scratch
+# repos with an absolute guard path: the result must not depend on the branch the harness itself runs on (that made CI on main red).
+g="$root/.claude/hooks/guard.sh"
+gfeat=$(mktemp -d); gmain=$(mktemp -d); trap 'rm -rf "$gfeat" "$gmain"' EXIT
+for d in "$gfeat" "$gmain"; do (cd "$d" && git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "chore: init"); done
+(cd "$gfeat" && git checkout -q -b claude/x); (cd "$gmain" && git checkout -q -b main)
+guard_rc() { printf '%s' "$2" | (cd "$1" && sh "$g" >/dev/null 2>&1); echo $?; }   # guard_rc DIR JSON -> the guard's exit code
+[ "$(guard_rc "$gfeat" '{"command":"git push origin main"}')" = 2 ] && ok "guard blocks push main" || bad "guard blocks push main"
+[ "$(guard_rc "$gfeat" '{"command":"git commit --no-verify"}')" = 2 ] && ok "guard blocks no-verify" || bad "guard blocks no-verify"
+[ "$(guard_rc "$gfeat" '{"command":"gh pr merge 1"}')" = 2 ] && ok "guard blocks merge" || bad "guard blocks merge"
+[ "$(guard_rc "$gfeat" '{"command":"GITHUB_TOKEN=t sh adapters/platform/github/apply.sh apply --yes"}')" = 2 ] && ok "guard blocks ruleset apply" || bad "guard blocks ruleset apply"
+[ "$(guard_rc "$gfeat" '{"command":"git push -u origin claude/x"}')" = 0 ] && ok "guard allows branch push" || bad "guard allows branch push"
+# regression for the red main: the guard blocks pushes while the current branch is protected (correct), and the checks above are
+# independent of the checkout the harness runs from (a harness sitting on main must still pass them)
+[ "$(guard_rc "$gmain" '{"command":"git push -u origin claude/x"}')" = 2 ] && ok "guard blocks pushes while the current branch is protected" || bad "guard blocks pushes while the current branch is protected"
+(cd "$gmain" && [ "$(guard_rc "$gfeat" '{"command":"git push -u origin claude/x"}')" = 0 ]) && ok "guard checks do not depend on the harness's own branch" || bad "guard checks depend on the harness's own branch"
+# CI supply chain: every workflow pins actions by full SHA, declares top-level permissions, and never uses pull_request_target;
+# get-scanners.sh pins a version for every scanner and a SHA-256 for each downloaded binary (ADR 0014)
+ci=0
+for w in $(git ls-files ".github/workflows/*.yml" ".github/workflows/*.yaml"); do
+  grep -Eq '^permissions:' "$w" || { bad "$w: no top-level permissions"; ci=1; }
+  grep -E '^[ -]*uses: *[^./][^ ]*@' "$w" | grep -vqE '@[0-9a-f]{40}( |$)' && { bad "$w: action not pinned by full SHA"; ci=1; }
+  grep -q 'pull_request_target' "$w" && { bad "$w: pull_request_target is not allowed"; ci=1; }
+  grep -Eq 'permissions: *(write-all|read-all)|^ *contents: *write|secrets: *inherit|workflow_run' "$w" && { bad "$w: broad permissions, secrets inherit or workflow_run"; ci=1; }
+done
+for t in GITLEAKS OSV SYFT SEMGREP; do grep -Eq "^${t}_VER=[0-9]" tools/get-scanners.sh || { bad "get-scanners.sh: no pinned ${t}_VER"; ci=1; }; done
+for t in GITLEAKS OSV SYFT; do grep -Eq "(^|; *)${t}_SHA=[0-9a-f]{64}" tools/get-scanners.sh || { bad "get-scanners.sh: no ${t}_SHA"; ci=1; }; done
+grep -c "sha256sum -c" tools/get-scanners.sh | grep -q "^[1-9]" || { bad "get-scanners.sh: no checksum verification"; ci=1; }
+[ $ci -eq 0 ] && ok "CI supply chain (workflows pinned, least privilege; scanners pinned)"
 for f in .claude/skills/*/SKILL.md .claude/agents/*.md; do head -1 "$f" | grep -q '^---$' || bad "frontmatter $f"; done; ok "skills/agents"
 [ -f AGENTS.md ] && [ -f CLAUDE.md ] && ok "agent instructions" || bad "agent instructions"
 [ $fail -eq 0 ] && echo "HARNESS PASS" || echo "HARNESS FAIL"
