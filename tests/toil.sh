@@ -12,15 +12,29 @@ git init -q -b main . && git config user.email t@t && git config user.name t && 
 $S >/dev/null && cmp -s $a/guard.sh .claude/hooks/guard.sh && cmp -s $a/spawn.sh .claude/hooks/spawn.sh \
   && cmp -s $a/agents/developer.md .claude/agents/developer.md && cmp -s $a/agents/specialists/perf.md .claude/agents/perf.md \
   && [ "$(cat .claude/agents/gate-reviewer.md)" = keep ] && ok "sync-dogfood copies, skips gate-reviewer" || bad "sync-dogfood"
+# refused PATTERN: sync-dogfood must exit non-zero AND say why on stderr (an unrelated failure must not pass these tests)
+refused() { out=$($S 2>&1 >/dev/null); rc=$?; [ $rc -ne 0 ] && printf '%s' "$out" | grep -q "$1"; }
 echo changed >>$a/guard.sh; echo old >.claude/hooks/guard.sh
-! $S >/dev/null 2>&1 && [ "$(cat .claude/hooks/guard.sh)" = old ] && ok "sync-dogfood refuses when adapter differs from main" || bad "sync refuse on adapter diff"
+refused "differs from main" && [ "$(cat .claude/hooks/guard.sh)" = old ] && ok "sync-dogfood refuses when adapter differs from main (and changes nothing)" || bad "sync refuse on adapter diff"
 git checkout -q -- $a
 echo x >.claude/agents/stale.md
-! $S >/dev/null 2>&1 && ok "sync-dogfood fails on a stale .claude/agents file" || bad "sync stale"
-rm .claude/agents/stale.md
+refused "stale .claude/agents/stale.md has no adapter source" && ok "sync-dogfood fails on a stale .claude/agents file, naming it" || bad "sync stale"
+mv .claude/agents/stale.md "$t/stale.gone"
 echo c >$a/agents/specialists/developer.md; git add -A; git commit -qm collide
-! $S >/dev/null 2>&1 && ok "sync-dogfood fails on specialist/team name collision" || bad "sync collision"
+refused "specialist developer.md collides with a team agent" && ok "sync-dogfood fails on specialist/team name collision, naming it" || bad "sync collision"
 git reset -q --hard HEAD~1
+# G1: an untracked, never-reviewed agent file must not slip past the git diff check
+echo evil >$a/agents/evil.md
+refused "untracked files under $a" && [ ! -e .claude/agents/evil.md ] && ok "sync-dogfood refuses untracked files in the adapter dir (nothing installed)" || bad "sync untracked"
+mv $a/agents/evil.md "$t/evil.gone"
+# G2: compare with origin/<default>, not local main
+o=$(mktemp -d); git init -q --bare "$o/r.git" && git remote add origin "$o/r.git" && git push -q origin main 2>/dev/null && git remote set-head origin main >/dev/null 2>&1
+echo unreviewed >>$a/guard.sh; git add -A; git commit -qm "local, never pushed"
+refused "differs from origin/main" && ok "sync-dogfood refuses an adapter edit that is only committed locally (not on origin/main)" || bad "sync local-only commit"
+git reset -q --hard origin/main
+git checkout -q -b rev && echo reviewed >>$a/guard.sh && git add -A && git commit -qm reviewed && git push -q origin rev:main 2>/dev/null
+$S >/dev/null 2>&1 && cmp -s $a/guard.sh .claude/hooks/guard.sh && ok "sync-dogfood accepts content that is on origin/main even when local main is stale" || bad "sync stale local main"
+git checkout -q main && git branch -q -D rev
 # clean-agent-work
 W=.claude/worktrees
 has() { git rev-parse -q --verify "$1" >/dev/null; }
