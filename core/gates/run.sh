@@ -10,6 +10,7 @@ for g in secrets sast deps license sbom; do
     *) s=FAIL; fail=1 ;;
   esac
   printf '%-5s %-8s %s\n' "$s" "$g" "$(echo "$out" | head -1)"
+  [ "$s" = FAIL ] && echo "$out" | sed -n '2,40p' | sed 's/^/        /'
 done
 res=PASS; [ $fail -eq 1 ] && res=FAIL
 mkdir -p .sdlc/out
