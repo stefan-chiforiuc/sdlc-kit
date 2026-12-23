@@ -87,6 +87,29 @@ out init --owners @a/b >/dev/null; grep -q '^license=none' .sdlc/config && ok "o
 newtarget t10; echo 'module x' > go.mod; echo x > requirements.txt; o=$(out init --owners @a/b)
 has "$o" "platform=none" && has "$o" "stack=node,python,go" && [ ! -d .sdlc/adapters ] && ok "no remote: platform none, no adapter, stacks detected" || bad "platform none / stacks"
 
+# 11b the platform comes from the remote's host, never from a path or a look-alike host
+hn=0; dry() { hn=$((hn+1)); newtarget "host$hn" "$1"; o=$(out init --dry-run); }
+plat() { dry "$1"; has "$o" " platform=$2 " || bad "remote $1: expected platform=$2"; }
+f0=$fail; fail=0
+for u in https://github.com/a/b.git https://GitHub.com/a/b https://user:tok@github.com/a/b.git https://github.com:443/a/b ssh://git@ssh.github.com:443/a/b.git git@github.com:a/b.git github.com:a/b git@github.com-work:a/b.git git@github.com_work:a/b.git; do plat "$u" github; done
+for u in https://github.com.evil.test/a/b https://evil.test/github.com/a/b https://github.com@evil.test/a/b 'https://evil.test#@github.com/a' 'https://evil.test?@github.com/a' 'https://evil.test\@github.com/a' git@evil.test:github.com/b.git git@notgithub.com:a/b.git https://my-github.com/a/b git@github.com-x.evil.test:a/b https://gitlab.com.evil.test/a/b /srv/github.com/a.git ../github.com/a.git file:///srv/github.com/a.git file://github.com/share/a.git 'CORP\jane@github.com:a/b' https://git.example.com/a/b; do plat "$u" none; done
+dry git@work.github.com:a/b.git; has "$o" "origin's host 'work.github.com' is not a known platform" || bad "unknown host is not named"
+[ $fail -eq 0 ] && { ok "platform detected from the host only"; fail=$f0; }
+f0=$fail; fail=0
+noad() { dry "$1"; has "$o" " platform=none " && has "$o" "no $2 adapter yet" && has "$o" "approvals on $2 by hand" || bad "remote $1: expected a 'no $2 adapter' note"; }
+for u in https://dev.azure.com/o/p/_git/r git@ssh.dev.azure.com:v3/o/p/r https://org.visualstudio.com/p/_git/r org@vs-ssh.visualstudio.com:v3/o/p/r; do noad "$u" azure-devops; done
+for u in https://bitbucket.org/w/r.git git@bitbucket.org:w/r.git; do noad "$u" bitbucket; done
+for u in https://gitlab.com/g/s/r.git git@gitlab.com:g/s/r.git ssh://git@altssh.gitlab.com:443/g/r.git; do noad "$u" gitlab; done
+newtarget host-real git@bitbucket.org:w/r.git; out init --owners @a/b >/dev/null; [ ! -e .sdlc/adapters ] && grep -qx 'platform=none' .sdlc/config || bad "bitbucket: adapter files or platform recorded"
+[ $fail -eq 0 ] && { ok "platform without an adapter: said plainly, nothing half-installed"; fail=$f0; }
+# re-running init from a clone whose host is unknown keeps the installed adapter tracked; an untracked leftover fails check
+newtarget host-alias git@git.example.com:a/b.git; out init --owners @a/b --platform github >/dev/null; o=$(out init --owners @a/b)
+has "$o" " platform=github " && has "$o" "kept from .sdlc/config" && grep -q ' .sdlc/adapters/github/apply.sh$' .sdlc/MANIFEST && ok "re-init keeps the installed platform when the host is unknown" || bad "re-init dropped the installed platform"
+out init --owners @a/b --platform none >/dev/null; git add -A; o=$(out check); [ $? -ne 0 ] && has "$o" ".sdlc/adapters/github/apply.sh is not tracked" && ok "adapter left behind by --platform none fails check" || bad "untracked adapter not reported"
+newtarget host-extra https://github.com/a/b.git; out init --owners @a/b >/dev/null; echo x > .sdlc/adapters/github/apply.sh.bak; git add -A; o=$(out check); [ $? -ne 0 ] && has "$o" "apply.sh.bak is not tracked" && ok "extra file in an adapter folder fails check" || bad "extra adapter file not reported"
+newtarget host-refuse; for p in azure-devops bitbucket; do o=$(out init --platform $p); [ $? -ne 0 ] && has "$o" "no adapter for $p yet" && [ ! -e .sdlc ] && ok "--platform $p refused" || bad "--platform $p refused"; done
+o=$(out init --platform ../github); [ $? -ne 0 ] && has "$o" "unsupported platform" && ok "unknown --platform refused" || bad "unknown --platform refused"
+
 # 12 kit update flow with a copied kit
 k="$tmp/kit"; mkdir "$k"; cp -R "$root/core" "$root/adapters" "$root/generator" "$root/installer" "$root/VERSION" "$k/"
 newtarget t11 https://github.com/acme/app.git; sh "$k/installer/sdlc.sh" init --owners @a/b >/dev/null

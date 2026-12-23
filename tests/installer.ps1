@@ -1,5 +1,5 @@
 # Windows tests for installer/sdlc.ps1 (mirrors tests/installer.sh). Run: powershell -File tests\installer.ps1
-# STATUS: verified 2026-11-22 under PowerShell 7.6.10 (82 checks); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. Not covered here: symlink refusal (NoLink), guard.sh and audit.sh behaviour, exec bit (see tests/installer.sh).
+# STATUS: verified 2026-11-22 under PowerShell 7.6.10 (82 checks) and 2026-12-23 on Linux with PowerShell 7.4.6 and a git.exe link (116 checks); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. Not covered here: symlink refusal (NoLink), guard.sh and audit.sh behaviour, exec bit (see tests/installer.sh).
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $I = Join-Path $root 'installer\sdlc.ps1'
@@ -268,6 +268,25 @@ try {
   Sdlc init --owners '@a/b' --agent claude | Out-Null; Sdlc init --owners '@a/b' --agent claude --team none | Out-Null; Invoke-Git add -A | Out-Null
   $o = Sdlc check
   Check (($script:rc -ne 0) -and (Test-Path .sdlc/team/roles.yml) -and (Has $o 'team: .sdlc/team/ exists but is not tracked (left over after --team none?); remove .sdlc/team/ or re-run init --team core')) 'downgrade to --team none leaves .sdlc/team/, check fails with guidance'
+  # the platform comes from the remote's host, never from a path or a look-alike host (mirrors section 11b of tests/installer.sh)
+  $script:hn = 0
+  function DryInit($u) { $script:hn++; NewTarget "host$($script:hn)" $u; return (Sdlc init --dry-run) }
+  $cases = @(
+    @('github', 'https://github.com/a/b.git', 'https://GitHub.com/a/b', 'https://user:tok@github.com/a/b.git', 'ssh://git@ssh.github.com:443/a/b.git', 'git@github.com:a/b.git', 'https://github.com:443/a/b', 'git@github.com-work:a/b.git', 'git@github.com_work:a/b.git'),
+    @('none', 'https://github.com.evil.test/a/b', 'https://evil.test/github.com/a/b', 'https://github.com@evil.test/a/b', 'https://evil.test#@github.com/a', 'git@evil.test:github.com/b.git', 'https://my-github.com/a/b', 'git@github.com-x.evil.test:a/b', '/srv/github.com/a.git', 'C:\src\github.com\a', 'https://evil.test?@github.com/a', 'https://evil.test\@github.com/a', 'git@notgithub.com:a/b.git', 'https://gitlab.com.evil.test/a/b', 'file:///srv/github.com/a.git', 'file://github.com/share/a.git', 'CORP\jane@github.com:a/b')
+  )
+  foreach ($c in $cases) { foreach ($u in ($c | Select-Object -Skip 1)) { $o = DryInit $u; Check (Has $o " platform=$($c[0]) ") "remote $u -> $($c[0])" } }
+  foreach ($c in @('azure-devops', 'https://dev.azure.com/o/p/_git/r'), @('azure-devops', 'org@vs-ssh.visualstudio.com:v3/o/p/r'), @('bitbucket', 'git@bitbucket.org:w/r.git'), @('gitlab', 'https://gitlab.com/g/s/r.git')) {
+    $o = DryInit $c[1]; Check ((Has $o ' platform=none ') -and (Has $o "no $($c[0]) adapter yet") -and (Has $o "approvals on $($c[0]) by hand")) "remote $($c[1]): no adapter, said plainly"
+  }
+  foreach ($p in 'bitbucket', 'azure-devops') { $o = Sdlc init --platform $p; Check (($script:rc -ne 0) -and (Has $o "no adapter for $p yet") -and (-not (Test-Path .sdlc))) "--platform $p refused" }
+  $o = Sdlc init --platform ../github; Check (($script:rc -ne 0) -and (Has $o 'unsupported platform')) 'unknown --platform refused'
+  $o = DryInit 'git@work.github.com:a/b.git'; Check (Has $o "origin's host 'work.github.com' is not a known platform") 'unknown host is named'
+  NewTarget 't35' 'git@git.example.com:a/b.git'
+  Sdlc init --owners '@a/b' --platform github | Out-Null; $o = Sdlc init --owners '@a/b'
+  Check ((Has $o ' platform=github ') -and (Has $o 'kept from .sdlc/config') -and ((Get-Content .sdlc/MANIFEST -Raw) -match 'adapters/github/apply\.sh')) 're-init keeps the installed platform when the host is unknown'
+  Sdlc init --owners '@a/b' --platform none | Out-Null; Invoke-Git add -A | Out-Null; $o = Sdlc check
+  Check (($script:rc -ne 0) -and (Has $o '.sdlc/adapters/github/apply.sh is not tracked')) 'adapter left behind by --platform none fails check'
 } finally {
   Set-Location $root
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

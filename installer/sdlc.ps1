@@ -1,5 +1,5 @@
 # SDLC kit installer for Windows PowerShell 5.1+ (also works in PowerShell 7). Needs only git (Git for Windows also provides sh).
-# STATUS: verified 2026-11-22 under PowerShell 7.6.10 (tests/installer.ps1, 82 checks); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. Symlink refusal untested on Windows.
+# STATUS: verified 2026-11-22 under PowerShell 7.6.10 (tests/installer.ps1, 82 checks) and 2026-12-23 on Linux with PowerShell 7.4.6 (116 checks, not on Windows); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. Symlink refusal untested on Windows.
 # Usage: powershell -File installer\sdlc.ps1 init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
 #          [--agent claude,copilot,cursor,codex] [--team core|full|none] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc\ are updated only if you have not modified them.
@@ -62,6 +62,22 @@ function HasOwner($path, $who) {
   return $false
 }
 function Valid($v, $re) { if ($v -match "[\r\n]") { return $false }; return ($v -cmatch $re) }
+# lower-case host of a remote (https://, ssh://, git@host:path); empty for local paths. The host decides, never the path (same rules as sdlc.sh).
+function RemoteHost($u) {
+  if ($u -match '^file://') { return '' }
+  if ($u -match '://') { $h = ($u -replace '^.*?://', '') -replace '[/?#\\].*$', '' }
+  elseif ($u -match '^([^/\\:]+):') { $h = $Matches[1]; if ($h -match '^[A-Za-z]$') { return '' } } # C:\repo is a path
+  else { return '' }
+  return (($h -replace '^.*@', '') -replace ':.*$', '').ToLowerInvariant()
+}
+function PlatformOf($h) {
+  if (Valid $h '^((www|ssh)\.)?github\.com([_-][a-z0-9_-]+)?$') { return 'github' }
+  if (Valid $h '^((www|altssh)\.)?gitlab\.com([_-][a-z0-9_-]+)?$') { return 'gitlab' }
+  if (Valid $h '^((ssh\.)?dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)$') { return 'azure-devops' }
+  if (Valid $h '^((www|altssh)\.)?bitbucket\.org([_-][a-z0-9_-]+)?$') { return 'bitbucket' }
+  return 'none'
+}
+function HasAdapter($p) { return (Test-Path -LiteralPath (Join-Path $kit "adapters/platform/$p/manifest.yml")) }
 function Hash($p) { return (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLower() }
 function GitCfg($k) { $v = Run git -C $target config $k; if ($script:rc -ne 0) { return '' }; return [string]$v }
 function Rel($p) { return $p.Replace('\', '/') }
@@ -116,12 +132,22 @@ function Put($kind, $src, $rel) {
 function TempFile($text) { $t = [IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($t, $text, $utf8); return $t }
 
 if ($cmd -eq 'init') {
+  $noAdapter = ''; $pnote = ''
   if (-not $platform) {
     $remote = Run git -C $target remote get-url origin
-    if ($script:rc -eq 0 -and ([string]$remote) -match 'github\.com') { $platform = 'github' } else { $platform = 'none' }
+    $rhost = ''; if ($script:rc -eq 0) { $rhost = RemoteHost ([string]$remote) }
+    $platform = PlatformOf $rhost
+    # an unrecognised host (ssh alias, self-hosted) never silently drops the adapter that is already installed
+    if ($platform -eq 'none') {
+      $pcfg = ''
+      if (Test-Path -LiteralPath (TPath '.sdlc/config')) { foreach ($l in (Get-Content -LiteralPath (TPath '.sdlc/config'))) { if ($l -cmatch '^platform=(.*)$') { $pcfg = $Matches[1]; break } } }
+      if (@('github', 'gitlab') -ccontains $pcfg) { $platform = $pcfg; $pnote = "NOTE: platform=$pcfg kept from .sdlc/config (origin's host does not say; change it with --platform)" }
+      elseif ($rhost) { $pnote = "NOTE: origin's host '$($rhost -replace '[^a-z0-9._-]', '?')' is not a known platform: no server-side gate is configured. If it is GitHub or GitLab under another name, pass --platform" }
+    }
+    if ($platform -ne 'none' -and -not (HasAdapter $platform)) { $noAdapter = $platform; $platform = 'none' }
   }
-  if ($platform -ne 'github' -and $platform -ne 'none') { Die "unsupported platform: $platform" }
-  if ($platform -ne 'none' -and -not (Test-Path -LiteralPath (Join-Path $kit "adapters/platform/$platform"))) { Die "no adapter for $platform" }
+  if (@('github', 'gitlab', 'azure-devops', 'bitbucket', 'none') -cnotcontains $platform) { Die "unsupported platform: $platform" }
+  if ($platform -ne 'none' -and -not (HasAdapter $platform)) { Die "no adapter for $platform yet" }
   if (-not $profileName) {
     $d = $false
     foreach ($l in (Get-Content -LiteralPath (Join-Path $kit 'core/policy/profiles.yml'))) {
@@ -153,6 +179,8 @@ if ($cmd -eq 'init') {
   $stack = if ($stacks.Count) { $stacks -join ',' } else { 'unknown' }
   $agentTxt = if ($agent) { $agent } else { 'none' }
   Write-Output "sdlc init: target=$target platform=$platform profile=$profileName stack=$stack agent=$agentTxt team=$team"
+  if ($pnote) { Write-Output $pnote }
+  if ($noAdapter) { Write-Output "NOTE: origin is on $noAdapter, but this kit has no $noAdapter adapter yet: no server-side gate is configured (docs/17)" }
 
   foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/skills/sdlc-tailor', '.claude/skills/sdlc-tailor/SKILL.md', '.sdlc/generator', '.sdlc/generator/inspect.sh', '.sdlc/generator/procedure.md', '.claude/agents','.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/team', '.sdlc/team/roles.yml', '.sdlc/team/lanes.yml', '.sdlc/team/specialists.yml', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
   # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
@@ -254,6 +282,7 @@ if ($cmd -eq 'init') {
   }
   if ($platform -eq 'github') { $script:todo += 'review then apply rulesets as a human admin: sh .sdlc/adapters/github/apply.sh plan (Git Bash)' }
   $script:todo += "mark scripts executable for Linux users: git add --chmod=+x .sdlc/hooks/* .sdlc/gates/*.sh .sdlc/adapters/*/*.sh"
+  if ($noAdapter) { $script:todo += "set branch protection and approvals on $noAdapter by hand: no adapter exists yet" }
   $script:todo += "fill in 'Project facts' in AGENTS.md; set break_glass_users/agent_accounts in .sdlc/policy/profiles.yml"
   Write-Output "summary: created=$($script:created) updated=$($script:updated) kept=$($script:kept) skipped=$($script:skipped)"
   Write-Output 'next:'; foreach ($t in $script:todo) { Write-Output "  - $t" }
@@ -280,6 +309,16 @@ foreach ($l in (Get-Content -LiteralPath $manifestPath)) {
     if ($null -ne $lnk -and ($lnk -band [IO.FileAttributes]::ReparsePoint)) { Bad "$f is a symlink"; $mod = $true }
     elseif (-not (Test-Path -LiteralPath $p)) { Bad "missing $f"; $mod = $true }
     elseif ((Hash $p) -ne $h) { Bad "modified $f (re-run init --force to restore, via a reviewed PR)"; $mod = $true }
+  }
+}
+# an adapter left behind by a platform change is no longer hash-tracked, yet a human may run it with an admin token
+if (Test-Path -LiteralPath (TPath '.sdlc/adapters')) {
+  $tracked = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { if ($_.Length -gt 66) { $_.Substring(66) } })
+  foreach ($ad in (Get-ChildItem -LiteralPath (TPath '.sdlc/adapters') -Directory -Force)) {
+    foreach ($af in (Get-ChildItem -LiteralPath $ad.FullName -Force)) {
+      $rel = ".sdlc/adapters/$($ad.Name)/$($af.Name)"
+      if ($tracked -cnotcontains $rel) { Bad "$rel is not tracked (platform changed?); remove it or re-run init --platform"; $mod = $true }
+    }
   }
 }
 if (-not $mod) { Ok 'managed files intact' }

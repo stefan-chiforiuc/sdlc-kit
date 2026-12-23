@@ -6,7 +6,7 @@ Windows: `powershell -File installer\sdlc.ps1 init --dry-run` (PowerShell 7.6 ve
 
 | Command / flag | Effect |
 |---|---|
-| `init` | Install the kit; detects platform (github from `origin`) and stack (report only) |
+| `init` | Install the kit; detects platform (from the host of `origin`, not its path; a known host without an adapter is named and installs as `none`) and stack (report only) |
 | `check` | Managed files intact, hooks on, AGENTS.md, the last CODEOWNERS rule matching `.sdlc/` has an owner (last match wins; `.github/CODEOWNERS` is read first; no later ownerless rule under `.sdlc/`) and no configured agent is an owner, gates pass; prints license opt-out and profile/break-glass/agent settings; non-zero on any problem |
 | `--dry-run` | Print `COPY/UPDATE/KEEP/SKIP` actions, write nothing |
 | `--profile team\|small\|solo` | Approval profile written to `.sdlc/policy/profiles.yml` (once) |
@@ -22,5 +22,5 @@ After init: review `.sdlc/adapters/github/apply.sh plan`, fill `AGENTS.md`, set 
 
 `check` is drift detection, not tamper-proofing: anyone who can edit the kit can edit `MANIFEST`. The real control is a code owner reviewing every `.sdlc/` change (CODEOWNERS must cover it) plus server-side rules. `check` runs gates only when kit files are intact; do not run it on an untrusted checkout. `--owners` accepts any `@name`; "humans only" is enforced only for accounts listed in `agent_accounts` (flow list `[a, b]`).
 
-Windows status: `tests/installer.ps1` verified 2026-11-22 under PowerShell 7.6.10 (82 checks); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. The test runs `sdlc.ps1` under whichever engine runs the test. Symlink refusal is not tested on Windows. Scripts need `git add --chmod=+x` for Linux users (init prints it).
+Windows status: `tests/installer.ps1` verified 2026-11-22 under PowerShell 7.6.10 (82 checks), and 2026-12-23 on Linux with PowerShell 7.4.6 and a `git.exe` link to git (116 checks; not on Windows); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. The test runs `sdlc.ps1` under whichever engine runs the test. Symlink refusal is not tested on Windows. Scripts need `git add --chmod=+x` for Linux users (init prints it).
 Do not pipe a download into a shell; clone the kit at a tag and run the script (our sast gate forbids it).

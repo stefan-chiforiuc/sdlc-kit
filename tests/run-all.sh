@@ -10,17 +10,12 @@ sh tests/hooks.sh >/dev/null && ok "hook tests" || bad "hook tests"
 sh tests/gates.sh >/dev/null && ok "gate tests" || bad "gate tests"
 sh core/gates/run.sh >/dev/null 2>&1 && ok "gates pass on this repo" || bad "gates pass on this repo"
 sh tests/github-adapter.sh >/dev/null && ok "github adapter tests" || bad "github adapter tests"
-# adapter contract: every adapter manifest must satisfy every core gate (anchored, non-vacuous)
-gl=$(grep -- '- id:' core/policy/gates.yml | awk '{print $3}'); con=0
-[ -n "$gl" ] || { bad "no gates found in gates.yml"; con=1; }
-for m in adapters/platform/*/manifest.yml; do
-  for gid in $gl; do grep -Eq "^  - $gid( |$)" "$m" || { bad "$m missing gate $gid"; con=1; }; done
-done
-[ $con -eq 0 ] && ok "adapter contract"
+# adapter contract (ADR 0016): each gate exactly once, under satisfies or under unsupported with a reason; proven on fixtures
+sh tests/contract.sh >/dev/null && ok "adapter contract" || bad "adapter contract (run: sh tests/contract.sh)"
 sh tests/installer.sh >/dev/null && ok "installer tests (sh)" || bad "installer tests (sh)"
 # installer surface: sdlc.ps1 must mention the same flags and output tokens as sdlc.sh (behaviour is tested by tests/installer.ps1, which runs on Windows only)
 par=0
-for t in --target --profile --platform --agent --team --owners --license --dry-run --force --no-hooks init check 'COPY   ' 'UPDATE ' 'KEEP   ' 'SKIP   ' 'summary: created=' 'sdlc check: OK' 'modified ' 'core.hooksPath'; do
+for t in --target --profile --platform --agent --team --owners --license --dry-run --force --no-hooks init check 'COPY   ' 'UPDATE ' 'KEEP   ' 'SKIP   ' 'summary: created=' 'sdlc check: OK' 'modified ' 'core.hooksPath' 'adapter yet: no server-side gate' 'kept from .sdlc/config' 'is not a known platform' 'is not tracked (platform changed?)'; do
   grep -qF -- "$t" installer/sdlc.sh && grep -qF -- "$t" installer/sdlc.ps1 || { bad "installer parity: '$t'"; par=1; }
 done
 [ -f tests/installer.ps1 ] || { bad "tests/installer.ps1 missing"; par=1; }

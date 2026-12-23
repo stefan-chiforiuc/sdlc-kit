@@ -1,6 +1,6 @@
 # Platform adapters (Phase 8): design
 
-Status: proposed, nothing built. Decision draft: ADR 0016. Targets: GitLab, Azure DevOps Services, Bitbucket Cloud.
+Status: contract and installer detection built (ADR 0016); no adapter built yet. Targets: GitLab, Azure DevOps Services, Bitbucket Cloud.
 
 ## Shape
 Each adapter mirrors the GitHub one: `manifest.yml`, offline `plan`, `apply --yes` by a human with their own token, drift `check`, exit 3 where the plan tier cannot enforce (ADR 0013), offline tests with a stub `curl`. Like GitHub, adapters configure rules and write no pipelines.
@@ -24,10 +24,10 @@ So GitLab Free and Bitbucket Free or Standard cannot enforce human approval. Pla
 - Nothing runs live without a test project and a token per platform; until then each adapter is marked unverified.
 
 ## Kit changes outside the adapters
-- Installer (sh and ps1): detect `gitlab.com`, `dev.azure.com`, `visualstudio.com`, `bitbucket.org`; extend `--platform`. Self-hosted hosts use the flag.
+- Installer (sh and ps1), done: detects `gitlab.com`, `dev.azure.com`, `visualstudio.com`, `bitbucket.org` by the remote's host (also ssh aliases such as `gitlab.com-work`), never by its path; an unknown host keeps the installed platform or is named in a note. Until an adapter exists it says so and installs `none`; `--platform` refuses it.
 - CODEOWNERS: `check` and the inspector assume GitHub's locations and syntax; they become platform-aware.
 - Guard: it blocks agent writes to GitHub rulesets only. The new APIs need the same rule, a change to `guard.sh` that needs a human go-ahead.
-- Harness adapter contract: see ADR 0016.
+- Harness adapter contract, done: `tests/contract.sh`, ADR 0016.
 
 ## Order (one PR each)
 1. Contract change and installer detection.
@@ -36,7 +36,7 @@ So GitLab Free and Bitbucket Free or Standard cannot enforce human approval. Pla
 4. Bitbucket: the most gaps.
 
 ## Open questions
-- Which plan tiers do you have or target? It decides what `check` can require.
+- Plan tiers, answered 2026-12-23: use whatever each plan offers and name what it cannot enforce (ADR 0016).
 - Can you provide a throwaway project and token on any of the three for a live test?
 - Self-managed GitLab, Azure DevOps Server or Bitbucket Data Center: out of scope unless you need them.
 

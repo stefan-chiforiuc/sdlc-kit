@@ -20,6 +20,24 @@ covers() { awk '
   ' "$1"; }
 has_owner() { awk -v a="$2" '{ sub(/\r$/, "") } !/^[[:space:]]*#/ { for (i=2;i<=NF;i++) if (tolower($i)==tolower(a)) f=1 } END { exit !f }' "$1"; }
 has_agent() { case ",$agent," in *",$1,"*) return 0 ;; esac; return 1; }
+# remote_host URL: lower-case host of a remote (https://, ssh://, git@host:path); empty for local paths. The host decides, never the path.
+remote_host() {
+  case "$1" in
+    *"$nl"*|[Ff][Ii][Ll][Ee]://*) return 0 ;;
+    *://*) _h=${1#*://}; _h=${_h%%[/?#\\]*}; _h=${_h##*@}; _h=${_h%%:*} ;;
+    *:*) _h=${1%%:*}; case "$_h" in */*|*\\*) return 0 ;; esac; _h=${_h##*@} ;;
+    *) return 0 ;;
+  esac
+  printf '%s' "$_h" | tr 'A-Z' 'a-z'
+}
+# platform_of HOST: exact hosts, the ssh-over-443 hosts, and ssh aliases such as github.com-work (no further dot, so github.com-x.example is not one)
+platform_of() {
+  if valid "$1" '^((www|ssh)\.)?github\.com([_-][a-z0-9_-]+)?$'; then echo github
+  elif valid "$1" '^((www|altssh)\.)?gitlab\.com([_-][a-z0-9_-]+)?$'; then echo gitlab
+  elif valid "$1" '^((ssh\.)?dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)$'; then echo azure-devops
+  elif valid "$1" '^((www|altssh)\.)?bitbucket\.org([_-][a-z0-9_-]+)?$'; then echo bitbucket
+  else echo none; fi
+}
 need() { [ $# -ge 2 ] || die "missing value for $1"; }
 
 cmd=$1; [ -n "$cmd" ] && shift
@@ -85,11 +103,19 @@ put() {
 
 if [ "$cmd" = init ]; then
   # --- detect
+  noadapter=""; pnote=""
   if [ -z "$platform" ]; then
-    case "$(git -C "$target" remote get-url origin 2>/dev/null)" in *github.com*) platform=github ;; *) platform=none ;; esac
+    rhost=$(remote_host "$(git -C "$target" remote get-url origin 2>/dev/null)"); platform=$(platform_of "$rhost")
+    # an unrecognised host (ssh alias, self-hosted) never silently drops the adapter that is already installed
+    if [ "$platform" = none ]; then
+      pcfg=$(sed -n 's/^platform=//p' "$target/.sdlc/config" 2>/dev/null | head -1)
+      case "$pcfg" in github|gitlab) platform=$pcfg; pnote="NOTE: platform=$pcfg kept from .sdlc/config (origin's host does not say; change it with --platform)" ;;
+        *) [ -z "$rhost" ] || pnote="NOTE: origin's host '$(printf '%s' "$rhost" | tr -c 'a-z0-9._-' '?')' is not a known platform: no server-side gate is configured. If it is GitHub or GitLab under another name, pass --platform" ;; esac
+    fi
+    [ "$platform" = none ] || [ -f "$kit/adapters/platform/$platform/manifest.yml" ] || { noadapter=$platform; platform=none; }
   fi
-  case "$platform" in github|none) ;; *) die "unsupported platform: $platform" ;; esac
-  [ "$platform" = none ] || [ -d "$kit/adapters/platform/$platform" ] || die "no adapter for $platform"
+  case "$platform" in github|gitlab|azure-devops|bitbucket|none) ;; *) die "unsupported platform: $platform" ;; esac
+  [ "$platform" = none ] || [ -f "$kit/adapters/platform/$platform/manifest.yml" ] || die "no adapter for $platform yet"
   if [ -z "$profile" ]; then profile=$(awk '/^defaults:/{d=1} d&&/profile:/{print $2; exit}' "$kit/core/policy/profiles.yml"); fi
   valid "$profile" '^(team|small|solo)$' || die "profile must be team, small or solo"
   [ -z "$owners" ] || valid "$owners" '^@[A-Za-z0-9._/-]+$' || die "--owners must look like @org/team or @user"
@@ -107,6 +133,8 @@ if [ "$cmd" = init ]; then
   done
   ls "$target"/*.csproj "$target"/*.sln >/dev/null 2>&1 && stack="$stack${stack:+,}dotnet"
   echo "sdlc init: target=$target platform=$platform profile=$profile stack=${stack:-unknown} agent=${agent:-none} team=$team"
+  [ -z "$pnote" ] || echo "$pnote"
+  [ -z "$noadapter" ] || echo "NOTE: origin is on $noadapter, but this kit has no $noadapter adapter yet: no server-side gate is configured (docs/17)"
 
   for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/skills/sdlc-tailor .claude/skills/sdlc-tailor/SKILL.md .sdlc/generator .sdlc/generator/inspect.sh .sdlc/generator/procedure.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/team .sdlc/team/roles.yml .sdlc/team/lanes.yml .sdlc/team/specialists.yml .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
   # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
@@ -194,6 +222,7 @@ if [ "$cmd" = init ]; then
     [ "$license" = none ] && echo "license=none" >> "$target/.sdlc/config"
   fi
   [ "$platform" = github ] && add_todo "review then apply rulesets as a human admin: sh .sdlc/adapters/github/apply.sh plan"
+  [ -z "$noadapter" ] || add_todo "set branch protection and approvals on $noadapter by hand: no adapter exists yet"
   add_todo "fill in 'Project facts' in AGENTS.md; set break_glass_users/agent_accounts in .sdlc/policy/profiles.yml"
   echo "summary: created=$created updated=$updated kept=$kept skipped=$skipped"
   echo "next:$todo"
@@ -215,6 +244,11 @@ if [ "$cmd" = check ]; then
     [ -f "$target/$f" ] || { bad "missing $f"; mod=1; continue; }
     [ "$(hash "$target/$f")" = "$h" ] || { bad "modified $f (re-run init --force to restore, via a reviewed PR)"; mod=1; }
   done < "$manifest"
+  # an adapter left behind by a platform change is no longer hash-tracked, yet a human may run it with an admin token
+  for f in "$target"/.sdlc/adapters/*/*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue; rel=${f#"$target"/}
+    cut -c67- "$manifest" | grep -qxF -- "$rel" || { bad "$rel is not tracked (platform changed?); remove it or re-run init --platform"; mod=1; }
+  done
   [ $mod -eq 0 ] && ok "managed files intact"
   [ "$(git -C "$target" config core.hooksPath)" = ".sdlc/hooks" ] && ok "hooks enabled" || bad "core.hooksPath is not .sdlc/hooks"
   [ -f "$target/AGENTS.md" ] && ok "AGENTS.md present" || bad "AGENTS.md missing"
