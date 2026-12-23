@@ -1,0 +1,28 @@
+kind: platform
+name: gitlab
+verified: offline only        # stub curl and GitLab's docs (2026-12-23); never run against a live project
+detect:
+  remote_host: "gitlab.com"   # self-managed: --platform gitlab, SDLC_REPO and SDLC_API
+provides:
+  commands: [plan, apply, check]
+  audit: audit-issue.sh
+satisfies:
+  - human-approval        # Premium: approval rule with named humans, author and committer excluded, approvals removed on push
+  - no-bypass             # every rule matching the default branch: push = No one
+  - required-checks       # pipeline must succeed, skipped does not count; check looks for the named jobs in the latest default-branch pipeline
+  - protected-branch      # merge = Maintainers, no force push, fast-forward only
+  - code-owner-review     # Premium: code owner approval on the default branch
+  - break-glass-recorded  # Premium: project audit events record protection changes; audit-issue.sh opens the issue
+  - agent-no-admin        # check: agents below Maintainer, no custom role, not an eligible approver or code owner
+unsupported:
+  - deploy-human-approval: no setting found that limits a protected environment to protected branches; Premium still requires human approval of each deployment, which apply sets and check verifies
+limits:
+  - nothing here was run against GitLab; endpoints, fields and tiers come from its docs
+  - GitLab Free enforces only no-bypass, protected-branch, required-checks and agent-no-admin; apply and check exit 3 there (ADR 0016)
+  - required-checks: GitLab requires a successful pipeline, not named jobs. A merge request can edit .gitlab-ci.yml, and its pipeline may hold other jobs than the default branch's; give that file a code owner
+  - human-approval: GitLab auto-approves a rule with too few eligible approvers. check demands one more than required (author excluded), but committers are excluded too, so several approvers committing to one merge request may still leave too few; unverified. Code owners who are not eligible have the same effect and are not checked
+  - no-bypass: a Maintainer or Owner can change or remove the protection, as a GitHub admin can, and so can anyone a rule allows to unprotect; check fails on that only if GitLab shows it. Only Premium records it
+  - agent-no-admin: members of code owner groups, email owners and tokens are not checked, nor a custom role GitLab does not show; a project access token acts as a bot user that must be listed in SDLC_AGENT_ACCOUNTS
+  - group-level protected environments, security policies and external status checks (Ultimate) are not read
+  - the agent guard hook blocks apply and direct GitLab writes by text pattern only (docs/11); never give an agent a Maintainer token
+  - solo profile: the cooling-off delay is policy-only

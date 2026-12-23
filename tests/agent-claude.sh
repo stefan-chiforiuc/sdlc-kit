@@ -35,6 +35,30 @@ for c in 'git commit -m x --no-verify' 'git commit --no-ver -m x' 'git commit --
 # ---- control: no-merge-approve
 for c in 'gh pr merge 1' 'gh pr review 1 --approve' 'curl -X PUT https://api.github.com/repos/o/r/pulls/4/merge' 'gh api -X PUT repos/o/r/pulls/3/merge' \
   'curl -X POST https://api.github.com/repos/o/r/pulls/3/reviews'; do blocked_cmd "$c"; done
+# ---- control: no-merge-approve (GitLab)
+for c in 'glab mr merge 1' 'glab mr merge' 'glab mr accept 3 --yes' 'glab mr approve 1' 'glab -R g/p mr merge 1' 'glab mr -R g/p approve 1' 'glab mr --repo=g/p merge 1' 'cd x && glab mr merge 1;ls' \
+  'glab api -X PUT projects/1/merge_requests/4/merge' 'curl -X POST https://gitlab.com/api/v4/projects/g%2Fp/merge_requests/4/approve' 'curl -X PUT "https://gitlab.com/api/v4/projects/1/merge_requests/4/merge?squash=true"' \
+  'curl -d status=approved https://gitlab.com/api/v4/projects/1/deployments/7/approval' 'glab api graphql -f query=mutation{mergeRequestAccept(input:{iid:1}){errors}}' \
+  'git push -o merge_request.merge_when_pipeline_succeeds origin claude/x' 'git push -o merge_request.auto_merge origin claude/x'; do blocked_cmd "$c"; done
+for c in 'glab mr list' 'glab mr view 1' 'glab mr diff 1' 'glab mr create --title "merge later"' 'glab mr note 1 -m "please approve"' 'glab mr approvers 1' 'glab api projects/1/merge_requests/4/approvals' \
+  'curl https://gitlab.com/api/v4/projects/1/merge_requests/4' 'git push -o merge_request.create origin claude/x'; do allowed_cmd "$c"; done
+# ---- control: no-platform-admin (GitLab)
+for c in 'curl -X POST https://gitlab.com/api/v4/projects/1/protected_branches' 'glab api -X DELETE projects/1/protected_branches/main' 'glab api --method=PATCH projects/1/protected_branches/main' \
+  'glab api projects/1/approval_rules -f name=x' 'curl -sX PUT https://gitlab.com/api/v4/projects/1/approval_rules/3' 'curl -X "PUT" https://gitlab.com/api/v4/projects/1/merge_request_approval_setting' \
+  'curl --json {} https://gitlab.com/api/v4/projects/1/protected_environments' 'glab api projects/1/merge_requests/2/approvals -F approvals_required=0' 'glab api -X POST projects/1/members -f user_id=2' \
+  'glab api -X PUT projects/1 -f only_allow_merge_if_pipeline_succeeds=false' 'curl --request PUT "https://gitlab.com/api/v4/projects/g%2Fp?merge_method=merge"' 'curl -X DELETE https://gitlab.com/api/v4/projects/1' \
+  'glab api -X DELETE groups/5/protected_branches/main' 'GITLAB_TOKEN=t sh .sdlc/adapters/gitlab/apply.sh apply --yes' './apply.sh "apply" --yes' "sh adapters/platform/github/apply.sh 'apply' --yes"; do blocked_cmd "$c"; done
+for c in 'glab api projects/1/protected_branches' 'curl https://gitlab.com/api/v4/projects/1/approval_rules' 'glab api projects/1' 'glab api projects/1/members/all' 'glab api -X POST projects/1/issues -f title=x' \
+  'curl -X POST https://gitlab.com/api/v4/projects/1/merge_requests -d title=x' 'sh .sdlc/adapters/gitlab/apply.sh plan' 'sh .sdlc/adapters/gitlab/apply.sh check'; do allowed_cmd "$c"; done
+for c in 'glab mr note 4 -m "/approve"' 'glab mr note 4 -m /merge' 'glab api -X POST projects/1/merge_requests/4/notes -f body=/merge' 'glab api -X POST projects/1/merge_trains/merge_requests/4' \
+  'glab api -X POST projects/1/invitations' 'glab api projects/1/share -f group_id=2' 'glab api -X POST projects/1/access_tokens' 'glab api -X PUT projects/1/push_rule' 'glab api -X PUT groups/5' \
+  'glab api -X PUT projects/1/merge_requests/4/reset_approvals' 'curl -sSd name=x https://gitlab.com/api/v4/projects/1/protected_branches' 'glab --repo g/p api -X PUT projects/1/protected_branches/x' \
+  'wget --post-file=b https://gitlab.com/api/v4/projects/1/protected_branches' 'curl -X PUT "$CI_API_V4_URL/projects/1"'; do blocked_cmd "$c"; done
+# reads and unrelated commands stay allowed: flags that only look like write flags, other programs in the pipe, other hosts
+for c in 'curl -fsSL https://gitlab.com/api/v4/projects/1' 'curl -fsSL https://gitlab.com/api/v4/projects/1/members/all' 'curl -s -D - https://gitlab.com/api/v4/projects/1' 'curl -fsSL https://sourceforge.net/projects/foo' \
+  'curl -fsSLO https://example.com/projects/foo.tar.gz' 'curl -fsSL https://example.com/members-guide.html' 'curl -d @projects/body.json https://example.com/api' 'curl -X POST https://example.com/api/members -d a=b' \
+  'curl -s https://gitlab.com/api/v4/projects/1 | jq -r .id | tr -d x' 'glab api projects/1 | cut -d, -f1' 'glab api projects/1 && test -f x' 'glab api projects/1 && git log --format=%s' 'glab api -X GET projects/1/members -f per_page=100' \
+  'glab mr create -t "Add curl example for projects/1 " -d "body"' 'wget -T 5 https://gitlab.com/api/v4/projects/1' 'glab mr note 4 -m "see docs/merge and /approved"'; do allowed_cmd "$c"; done
 # ---- control: no-platform-admin
 for c in 'GITHUB_TOKEN=t sh .sdlc/adapters/github/apply.sh apply --yes' 'sh adapters/platform/github/apply.sh apply --yes'; do blocked_cmd "$c"; done
 # ---- control: protect-sdlc-config (shell writes)

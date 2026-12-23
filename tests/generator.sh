@@ -101,6 +101,21 @@ want ".github/CODEOWNERS wins over the root file" codeowners=.github/CODEOWNERS 
 ln -sf ../CODEOWNERS .github/CODEOWNERS; commit link; run co
 want "symlinked CODEOWNERS is unknown, not replaced" codeowners=unreadable codeowners.covers_sdlc=unknown
 
+# GitLab's file order and sections apply on GitLab: by the committed config, else by .gitlab-ci.yml without .github/
+repo glab || exit 1
+echo x | put .gitlab-ci.yml; echo '* @o' | put .gitlab/CODEOWNERS; commit a; run glab
+want "gitlab by its CI file" codeowners.rules=gitlab codeowners=.gitlab/CODEOWNERS codeowners.covers_sdlc=yes sensitive.ci=.gitlab/CODEOWNERS
+printf '[Kit]\n/.sdlc/ @o\n' | put docs/CODEOWNERS; commit b; run glab
+want "gitlab: docs/ before .gitlab/, sections do not cover" codeowners=docs/CODEOWNERS codeowners.covers_sdlc=no
+printf '* @o\n[Broken\n*\n' | put docs/CODEOWNERS; commit b2; run glab
+want "gitlab: a malformed heading does not end the rules" codeowners.covers_sdlc=no
+printf '* @o\n[Fine]\n*\n' | put docs/CODEOWNERS; commit b3; run glab
+want "gitlab: a well-formed heading does" codeowners.covers_sdlc=yes
+echo '* @o' | put .github/CODEOWNERS; commit c; run glab
+want "with .github/ and no config, GitHub's rules" codeowners.rules=github codeowners=.github/CODEOWNERS codeowners.covers_sdlc=yes
+printf 'platform=gitlab\n' | put .sdlc/config; commit d; run glab
+want "the committed platform decides" codeowners.rules=gitlab codeowners=docs/CODEOWNERS sdlc.platform=gitlab
+
 # unreadable objects fail instead of producing wrong facts
 repo broken || exit 1; echo '/.sdlc/ @o' | put CODEOWNERS; commit init
 h=$(git rev-parse HEAD:CODEOWNERS); mv ".git/objects/$(echo "$h" | cut -c1-2)/$(echo "$h" | cut -c3-)" "$t/lost"

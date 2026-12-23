@@ -36,7 +36,7 @@ The installer never overwrites your files; re-running it updates only kit files 
 | `--profile team\|small\|solo` | `team`: 2 human approvals (default). `small`: 1 non-author. `solo`: 1 + delay, for one maintainer |
 | `--agent claude,copilot,cursor,codex` | Agent adapters (Claude Code gets a guard hook, skills and a reviewer agent) |
 | `--license none` | Opt out of the LICENSE gate (recorded) |
-| `--platform none` | Skip the GitHub adapter |
+| `--platform none` | Skip the GitHub or GitLab adapter |
 
 Windows PowerShell: `installer\sdlc.ps1` mirrors the shell installer but is **unverified** (never run on Windows).
 
@@ -47,7 +47,7 @@ Windows PowerShell: `installer\sdlc.ps1` mirrors the shell installer but is **un
 - History: `sh .sdlc/release/audit-report.sh` shows how much is agent-assisted.
 
 ## Honest status
-Verified here (Linux, `sh tests/run-all.sh`): policy rules, gates, hooks, installer, GitHub adapter (offline, stub `curl`, incl. plan-limit handling), Claude guard (sample hook input), release signing and verification (real OpenSSH keys). The PowerShell installer is verified on Windows PowerShell 5.1 and 7.6.
+Verified here (Linux, `sh tests/run-all.sh`): policy rules, gates, hooks, installer, GitHub and GitLab adapters (offline, stub `curl`, incl. plan limits; GitLab was never run live), Claude guard (sample hook input), release signing and verification (real OpenSSH keys). The PowerShell installer is verified on Windows PowerShell 5.1 and 7.6.
 Not verified: gates, hooks and release scripts on Windows beyond the installer, a live end-to-end Claude session beyond one confirmed block, hosted CI on the now-public repo (strict scanners, Scorecard and release attestation workflows exist, not yet confirmed green; see ADR 0014), Cursor/Codex formats, applying rulesets to a live repo (first planned on this repo, see the plan).
 Agent-side controls are labelled `enforced` / `partial` / `advisory` / `unsupported`; client hooks are `partial` at best. Releases carry a self-attested statement, not SLSA.
 
@@ -60,6 +60,7 @@ Start with [what is the SDLC](docs/01-what-is-sdlc.md) and [principles](docs/02-
 | [05-architecture](docs/05-architecture.md) | Core + adapters extension model (platforms, agents, stacks, deploy targets) |
 | [06-core-usage](docs/06-core-usage.md), [08-gates](docs/08-gates.md) | Templates, hooks, policy, gates |
 | [09-github-adapter](docs/09-github-adapter.md) | Rulesets, drift check, audit issues |
+| [18-gitlab-adapter](docs/18-gitlab-adapter.md) | GitLab: what each plan enforces, limits (not verified live) |
 | [10-installer](docs/10-installer.md) | Installer options and safety |
 | [11-agent-adapters](docs/11-agent-adapters.md) | Agent controls and known gaps |
 | [12-release-audit](docs/12-release-audit.md) | Signed releases, provenance, audit |

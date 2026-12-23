@@ -96,9 +96,19 @@ ci_fact jenkins '^Jenkinsfile$'
 
 if has_match '^docs/'; then fact docs docs; else fact docs none; fi
 
-# GitHub uses the first of these that exists. Coverage rule: same text as installer/sdlc.sh covers() (tests check they match)
+# Whose CODEOWNERS rules apply: the committed .sdlc/config, else GitLab when it has .gitlab-ci.yml and no .github/, else GitHub
+gl=0; pf=""
+if exists .sdlc/config; then blob .sdlc/config; pf=$(sed -n 's/^platform=//p' "$tmp/blob" | head -1); fi
+case "$pf" in
+  gitlab) gl=1 ;;
+  github) ;;
+  *) if exists .gitlab-ci.yml && ! has_match '^\.github/'; then gl=1; fi ;;
+esac
+if [ $gl -eq 1 ]; then fact codeowners.rules gitlab; paths="CODEOWNERS docs/CODEOWNERS .gitlab/CODEOWNERS"
+else fact codeowners.rules github; paths=".github/CODEOWNERS CODEOWNERS docs/CODEOWNERS"; fi
+# The platform uses the first of these that exists. Coverage rule: same text as installer/sdlc.sh covers() (tests check they match)
 co=none
-for f in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
+for f in $paths; do
   exists "$f" && { co=$f; break; }
   grep -q "$tab$f\$" "$tmp/tree" && { co=unreadable; break; }
 done
@@ -107,13 +117,15 @@ case "$co" in
   none) ;;
   unreadable) fact codeowners.covers_sdlc unknown ;;
   *) blob "$co"
-     if awk '
+     if awk -v gl=$gl '
        # codeowners-rule
        { sub(/\r$/, "") }
+       gl && /^\^?\[[^]]*[A-Za-z0-9][^]]*\](\[[0-9]+\])?([[:space:]]+[@A-Za-z0-9_.\/+ \t-]*)?$/ { exit }
+       gl && /^[[:space:]]*(!|\^?\[)/ { excl=1; next }
        !/^[[:space:]]*#/ && NF { p=$1; o=($2 ~ /^@./) ? 1 : 0
-         if (p=="*" || p ~ /^(\*\*\/|\/)?\.sdlc(\/(\*\*)?)?$/) { seen=1; last=o; narrow=0 }
-         else if (p ~ /^(\*\*\/|\/)?\.sdlc\// && !o) narrow=1 }
-       END { exit !(seen && last && !narrow) }
+         if (p=="*" || (p ~ /^(\*\*\/|\/)?\.sdlc(\/(\*\*)?)?$/ && (!gl || p ~ /\/$/))) { seen=1; last=o; narrow=0 }
+         else if (p ~ /^(\*\*\/|\/)?\.sdlc(\/|$)/ && !o) narrow=1 }
+       END { exit !(seen && last && !narrow && !excl) }
        # codeowners-rule-end
        ' "$tmp/blob"
      then fact codeowners.covers_sdlc yes; else fact codeowners.covers_sdlc no; fi ;;
@@ -126,7 +138,7 @@ if has_match '^\.sdlc/'; then fact sdlc present; else fact sdlc none; fi
 if exists .sdlc/config; then
   blob .sdlc/config
   agents='(claude|copilot|cursor|codex)'
-  for k in "profile:team|small|solo" "platform:github|none" "team:core|full|none" "agent:none|$agents(,$agents)*"; do
+  for k in "profile:team|small|solo" "platform:github|gitlab|none" "team:core|full|none" "agent:none|$agents(,$agents)*"; do
     v=$(sed -n "s/^${k%%:*}=//p" "$tmp/blob" | head -1)
     [ -n "$v" ] || continue
     printf '%s\n' "$v" | grep -qxE -- "${k#*:}" || v=invalid
@@ -139,7 +151,7 @@ each sensitive.k8s '(^|/)(helm|k8s|kubernetes|charts)/'
 each sensitive.migrations '(^|/)migrations/'
 each sensitive.auth '(^|/)\(?auth\)?/'
 each sensitive.container '(^|/)(Dockerfile(\.[^/]*)?|(docker-)?compose\.ya?ml)$'
-each sensitive.ci '^(\.github/|\.gitlab-ci\.yml$|azure-pipelines\.ya?ml$)'
+each sensitive.ci '^(\.github/|\.gitlab/|\.gitlab-ci\.yml$|azure-pipelines\.ya?ml$)'
 
 # distinct author emails (case-folded) in the last 200 commits, [bot] accounts excluded. Only the count is printed.
 shallow=$(g rev-parse --is-shallow-repository) || die "cannot read history"

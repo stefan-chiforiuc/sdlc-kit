@@ -285,7 +285,20 @@ has 'gh +api[^|;&]*graphql[^|;&]*(mergePullRequest|addPullRequestReview|enablePu
 if has '(gh +api|curl|wget)[^|;&]*(rulesets|/protection|/environments)' && has '(-X|--request|--method)[ =]*(PUT|PATCH|POST|DELETE)| -[fFdT]| --(data|field|raw-field|input|json|upload-file)'; then block "agents cannot change rulesets, branch protection or deployment environments"; fi
 has '(pwsh|powershell)(\.exe)?[^|;&]*[[:space:]]["'\'']?(-|/){1,2}(e|ec|en[a-z]*)["'\'']?[[:space:]:]+["'\'']?([A-Za-z0-9+/]{16,}={0,2}|[$`])' && block "encoded PowerShell commands are not allowed"
 has '(pwsh|powershell)(\.exe)?[^|;&]*(–|—|―)' && block "pwsh/powershell with a Unicode dash (en, em, horizontal bar) is not allowed: it can hide -EncodedCommand"
-has 'apply\.sh[^|;&]* apply' && block "agents cannot apply platform rulesets; a human admin runs apply"
+# GitLab, same rules as GitHub above (ADR 0012 amendment)
+glopt='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+'   # options, each with an optional value
+has "glab(\\.exe)?${glopt}mr${glopt}(merge|accept|approve)([^a-z0-9_-]|\$)" && block "agents cannot merge or approve (GitLab)"
+has 'merge_requests/[^/[:space:]]+/(merge|approve)([^a-z0-9_-]|$)|deployments/[^/[:space:]]+/approval([^a-z0-9_-]|$)|merge_request\.(merge_when_pipeline_succeeds|auto_merge)' && block "agents cannot merge or approve (GitLab)"
+has '(glab(\.exe)? +api|curl|wget)[^|;&]*graphql[^|;&]*(mergeRequestAccept|mergeRequestApprove)' && block "agents cannot merge or approve (GitLab GraphQL)"
+has 'glab[^|;&]* (mr|api) [^|;&]*["'\''=[:space:]]/(merge|approve)(["'\''[:space:]]|$)' && block "agents cannot merge or approve (GitLab quick action in a comment or description)"
+hascs() { printf '%s' "$n" | grep -Eq -- "$1"; }   # case-sensitive: curl -f, -D and -t only read, -F, -d and -T write
+glset='(/(protected_branches|protected_environments|protected_tags|approval_rules|approvals|reset_approvals|merge_request_approval_settings?|members|invitations|share|access_tokens|push_rule|external_status_checks|merge_trains)([^a-z0-9_-]|$)|(projects|groups)/[^/?[:space:]"'\'']+/?(["'\''?[:space:]]|$))'
+glab="glab(\\.exe)?${glopt}api[^|;&]*$glset"; glweb="(curl|wget)[^|;&]*(api/v4|API_V4_URL)[^|;&]*$glset"; glw=0
+if has "$glab|$glweb" && has '(^|[[:space:]])(-[A-Za-z]*X|--request|--method)[ =]*["'\'']?(PUT|PATCH|POST|DELETE)'; then glw=1; fi
+if has "$glab" && ! has '(-X|--method)[ =]*["'\'']?GET' && hascs 'glab(\.exe)?[^|;&]* (-[fF]|--(field|raw-field|input|form)([ =]|$))'; then glw=1; fi
+if has "$glweb" && hascs 'curl[^|;&]* (-[A-Za-z]*[dFT]|--(data[a-z-]*|json|form|form-string|upload-file)([ =]|$))|wget[^|;&]* --(post-data|post-file|body-data|body-file)([ =]|$)'; then glw=1; fi
+[ $glw = 1 ] && block "agents cannot change GitLab project settings, members, branch protection, approval rules or protected environments"
+has 'apply\.sh[^|;&]*[[:space:]]["'\'']?apply' && block "agents cannot apply platform rulesets; a human admin runs apply"
 
 # writes to protected paths from the shell: block-level (.sdlc, .claude, .git, mcp config) and ask-level (CODEOWNERS, .github, AGENTS.md, CLAUDE.md, .cursor)
 # redirects to /dev/null, fd duplication (2>&1) and commit-message payloads are not writes
