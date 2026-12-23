@@ -43,5 +43,6 @@ Limits: results depend on history depth. Point it only at a clone you made: a ha
 
 ## Open questions
 - Is GitHub-only CI enough for v0? Are re-runs on an initialised repo in scope?
+
 ## Risks
 Prompt injection through repo text; fragile JSON/YAML/TOML parsing in shell (report lines, not values); author count is a weak signal; PowerShell parity unverified on Windows.
