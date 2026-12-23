@@ -10,7 +10,7 @@
 | 3 ✅ | GitHub adapter | `apply.sh plan/apply/check`: ruleset per profile, agent-no-admin and drift check, audit issues (ADR 0006); deployment environments with required human reviewers (ADR 0010) |
 | 4 ✅ | Agent adapters | Honest control contract (ADR 0008); Claude Code guard/settings/skills/reviewer (tested), Copilot/Cursor/Codex pointers (no client-side controls claimed) |
 | 5 ✅ | Installer | `sdlc.sh`: 105 checks (passes on Linux in the harness, 2026-12-08; Git Bash on Windows, 2026-11-20: 98 pass, 7 symlink/python3 checks fail there for environment reasons); `sdlc.ps1` verified on Windows PowerShell 5.1 and PowerShell 7.6 (59 tests each) (ADR 0003, 0007): `init`, `check`, `--dry-run`, non-destructive, tamper detection |
-| 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR. Built, open until a live run; `sdlc.ps1` change untested (ADR 0015, `16-generator.md`) |
+| 6 ✅/⚠ | Generator | Agent skill that inspects a repo and proposes tailored config as a PR. Closed by the maintainer on one agent-followed procedure run (2026-12-23); `/sdlc-tailor` itself never invoked, `sdlc.ps1` change untested (ADR 0015, `16-generator.md`) |
 | 7 ✅/⚠ | Release & audit | Native OpenSSH-signed releases, self-attested provenance, human-only by key custody, verify, agent audit hook + report (ADR 0009). CI attestation + Scorecard workflows (ADR 0014, unverified until first run). Deferred: SLSA L3, log shipping |
 | 8 | Other platforms | GitLab/Azure DevOps adapters |
 | 9 | Agent team | Front desk + orchestrator, roles/lanes/specialists in `core/team/`, graph (consult, blackboard), budgets (ADR 0011). PRs: core, Claude Code roster + spawn hook, specialists, installer |
@@ -33,7 +33,7 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 - Strict CI scanners are wired (ADR 0014); confirm the `strict-gates` job is green on the PR. Follow-ups: hash-lock semgrep, pin its rules, an update bot.
 - Break-glass: confirm follow-up window (3 working days) and who may be on the list.
 - Which stack presets (if any) beyond core, and when?
-- Generator gaps: no agent behaviour is tested; refusing prose-like names is agent judgement (the user's yes before the AGENTS.md edit is the control); the `core.fsmonitor` barrier is checked by text only; a hand-crafted `.git` (filters in the rubric's `git status`) is trusted.
+- Generator gaps: `/sdlc-tailor` never invoked and the guard not exercised in a live tailoring session; command proposals (step 3) not exercised, the run's repo had `stack=unknown`; no automated test of agent behaviour; the inspector counts agent commit emails as authors; refusing prose-like names is agent judgement (the user's yes before the AGENTS.md edit is the control); the `core.fsmonitor` barrier is checked by text only; a hand-crafted `.git` (filters in the rubric's `git status`) is trusted.
 - CODEOWNERS: a later ownerless pattern not starting with `.sdlc` (`**`, `config`, `policy/`, `*.yml`) is not detected, nor an invalid extra token; an email as the first owner is refused, but one listed after an `@` owner is not checked against `agent_accounts`; the inspector counts an agent owner as covered; symlinked files are followed by `check`.
 - `sdlc.ps1`: the generator wiring and the CODEOWNERS changes have not been run.
 - Guard false positive, not fixed (`--` after `remote` is a real bypass if skipped): `git log --grep remote -- rm` is blocked.
