@@ -100,7 +100,7 @@ if [ "$cmd" = init ]; then
   ls "$target"/*.csproj "$target"/*.sln >/dev/null 2>&1 && stack="$stack${stack:+,}dotnet"
   echo "sdlc init: target=$target platform=$platform profile=$profile stack=${stack:-unknown} agent=${agent:-none} team=$team"
 
-  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/team .sdlc/team/roles.yml .sdlc/team/lanes.yml .sdlc/team/specialists.yml .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
+  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/skills/sdlc-tailor .claude/skills/sdlc-tailor/SKILL.md .sdlc/generator .sdlc/generator/inspect.sh .sdlc/generator/procedure.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/team .sdlc/team/roles.yml .sdlc/team/lanes.yml .sdlc/team/specialists.yml .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
   # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
   for f in "$kit"/adapters/agent/claude-code/agents/*.md "$kit"/adapters/agent/claude-code/agents/specialists/*.md; do [ -f "$f" ] && nolink ".claude/agents/$(basename "$f")"; done
   # --- managed kit files (.sdlc/)
@@ -115,6 +115,8 @@ if [ "$cmd" = init ]; then
     done
   fi
   put managed "$kit/VERSION" ".sdlc/VERSION"
+  put managed "$kit/generator/inspect.sh" ".sdlc/generator/inspect.sh" x
+  put managed "$kit/generator/procedure.md" ".sdlc/generator/procedure.md"
   if [ "$team" != none ]; then
     for f in roles.yml lanes.yml specialists.yml; do put managed "$kit/core/team/$f" ".sdlc/team/$f"; done
   fi
@@ -153,6 +155,7 @@ if [ "$cmd" = init ]; then
     put root "$ak/settings.json" ".claude/settings.json"
     put root "$ak/skills/pr-ready/SKILL.md" ".claude/skills/pr-ready/SKILL.md"
     put root "$ak/skills/verify-tool/SKILL.md" ".claude/skills/verify-tool/SKILL.md"
+    put root "$ak/skills/sdlc-tailor/SKILL.md" ".claude/skills/sdlc-tailor/SKILL.md"
     put root "$ak/agents/gate-reviewer.md" ".claude/agents/gate-reviewer.md"
     if [ "$team" != none ]; then
       for f in "$ak"/agents/*.md; do [ -f "$f" ] || continue; [ "$(basename "$f")" = gate-reviewer.md ] && continue; put root "$f" ".claude/agents/$(basename "$f")"; done

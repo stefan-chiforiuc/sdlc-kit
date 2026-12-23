@@ -50,6 +50,7 @@ done
 # agent team (ADR 0011): roles, lanes and specialists are consistent
 sh tests/team.sh >/dev/null && ok "agent team definitions" || bad "agent team definitions"
 sh tests/toil.sh >/dev/null && ok "toil scripts" || bad "toil scripts"
+sh tests/generator.sh >/dev/null 2>&1 && ok "generator inspector" || bad "generator inspector"
 # dogfood: this repo's Claude guard is the adapter's guard (single source of truth)
 cmp -s adapters/agent/claude-code/guard.sh .claude/hooks/guard.sh && ok "repo guard == adapter guard" || bad "repo guard differs from adapters/agent/claude-code/guard.sh"
 cmp -s adapters/agent/claude-code/spawn.sh .claude/hooks/spawn.sh && python3 -c '
@@ -57,7 +58,7 @@ import json; h=json.load(open(".claude/settings.json"))["hooks"]["PreToolUse"]
 assert any(e.get("matcher")=="Agent|Task" and any("hooks/spawn.sh" in y["command"] and y.get("onFailure")=="block" for y in e["hooks"]) for e in h)' 2>/dev/null && ok "repo spawn hook == adapter, wired" || bad "repo spawn hook missing, differs from the adapter or not wired in .claude/settings.json"
 da=0; for f in adapters/agent/claude-code/agents/*.md adapters/agent/claude-code/agents/specialists/*.md; do case "$f" in */specialists/*) [ -f "$f" ] || continue ;; esac; [ "$(basename "$f")" = gate-reviewer.md ] && continue; cmp -s "$f" ".claude/agents/$(basename "$f")" || { bad "repo agent differs from adapter: $(basename "$f")"; da=1; }; done; [ $da -eq 0 ] && ok "repo team and specialist agents == adapter agents"
 # 2 shell syntax
-syn=0; for f in core/hooks/* core/gates/*.sh core/release/*.sh adapters/platform/*/*.sh adapters/agent/*/*.sh installer/*.sh tools/*.sh tests/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
+syn=0; for f in core/hooks/* core/gates/*.sh core/release/*.sh adapters/platform/*/*.sh adapters/agent/*/*.sh installer/*.sh tools/*.sh tests/*.sh generator/*.sh; do sh -n "$f" 2>/dev/null || { bad "syntax $f"; syn=1; }; done; [ $syn -eq 0 ] && ok "shell syntax"
 # 3 policy tests (must run; a missing OPA is a failure, not a skip)
 opa=${OPA:-$(command -v opa)}
 if [ -z "$opa" ]; then bad "opa not found (set OPA=...)"
