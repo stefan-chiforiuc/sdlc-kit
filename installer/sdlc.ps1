@@ -43,13 +43,15 @@ if ($script:rc -ne 0) { Die 'target is not a git repository' }
 
 # CODEOWNERS is last-match-wins: the last rule that matches .sdlc/ must have an owner
 function Covers($path) {
-  $seen = $false; $last = $false
+  $seen = $false; $last = $false; $narrow = $false
   foreach ($l in (Get-Content -LiteralPath $path)) {
     $t = $l.Trim(); if (-not $t -or $t.StartsWith('#')) { continue }
     $f = $t -split '\s+'
-    if (@('*', '/.sdlc/', '/.sdlc', '.sdlc/', '.sdlc', '/.sdlc/**', '.sdlc/**') -contains $f[0]) { $seen = $true; $last = ($f.Count -gt 1 -and $f[1].StartsWith('@')) }
+    $o = ($f.Count -gt 1 -and $f[1] -cmatch '^@.')
+    if ($f[0] -ceq '*' -or $f[0] -cmatch '^(\*\*/|/)?\.sdlc(/(\*\*)?)?$') { $seen = $true; $last = $o; $narrow = $false }
+    elseif ($f[0] -cmatch '^(\*\*/|/)?\.sdlc/' -and -not $o) { $narrow = $true }
   }
-  return ($seen -and $last)
+  return ($seen -and $last -and -not $narrow)
 }
 function HasOwner($path, $who) {
   foreach ($l in (Get-Content -LiteralPath $path)) {
@@ -186,7 +188,7 @@ if ($cmd -eq 'init') {
   $hasOwners = (Test-Path -LiteralPath (TPath 'CODEOWNERS')) -or (Test-Path -LiteralPath (TPath '.github/CODEOWNERS')) -or (Test-Path -LiteralPath (TPath 'docs/CODEOWNERS'))
   if ($hasOwners) {
     Say 'SKIP   CODEOWNERS (exists)'; $script:skipped++
-    foreach ($c in 'CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS') {
+    foreach ($c in '.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS') {
       if (Test-Path -LiteralPath (TPath $c)) { if (-not (Covers (TPath $c))) { $script:todo += "add '/.sdlc/ @owner' to $c so kit changes need an owner's review" }; break }
     }
   }
@@ -359,7 +361,7 @@ if ($agCfgList -contains 'claude') {
 Write-Output "info team: $tmEff"
 if ($agCfgList.Count -gt 0) { Write-Output "info agents: $agCfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)" }
 $coPath = $null
-foreach ($c in 'CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS') { if (Test-Path -LiteralPath (TPath $c)) { $coPath = TPath $c; break } }
+foreach ($c in '.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS') { if (Test-Path -LiteralPath (TPath $c)) { $coPath = TPath $c; break } }
 if ($coPath) {
   Ok 'CODEOWNERS present'
   if (Covers $coPath) { Ok 'CODEOWNERS covers .sdlc/ (last matching rule has an owner)' } else { Bad 'CODEOWNERS does not give .sdlc/ an owner (last matching rule wins; add at the end: /.sdlc/ @owner)' }

@@ -7,7 +7,7 @@ Windows: `powershell -File installer\sdlc.ps1 init --dry-run` (PowerShell 7.6 ve
 | Command / flag | Effect |
 |---|---|
 | `init` | Install the kit; detects platform (github from `origin`) and stack (report only) |
-| `check` | Managed files intact, hooks on, AGENTS.md, the last CODEOWNERS rule matching `.sdlc/` has an owner (last match wins) and no configured agent is an owner, gates pass; prints license opt-out and profile/break-glass/agent settings; non-zero on any problem |
+| `check` | Managed files intact, hooks on, AGENTS.md, the last CODEOWNERS rule matching `.sdlc/` has an owner (last match wins; `.github/CODEOWNERS` is read first; no later ownerless rule under `.sdlc/`) and no configured agent is an owner, gates pass; prints license opt-out and profile/break-glass/agent settings; non-zero on any problem |
 | `--dry-run` | Print `COPY/UPDATE/KEEP/SKIP` actions, write nothing |
 | `--profile team\|small\|solo` | Approval profile written to `.sdlc/policy/profiles.yml` (once) |
 | `--owners @org/team` | Create CODEOWNERS (humans only); omitted = TODO, not a placeholder file |

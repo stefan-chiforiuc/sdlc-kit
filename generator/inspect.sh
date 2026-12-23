@@ -13,6 +13,7 @@ die() { echo "inspect: $1" >&2; exit 1; }
 g() { git -C "$dir" --no-replace-objects -c core.fsmonitor=false -c core.quotePath=true -c log.showSignature=false "$@"; }
 
 g rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1 || die "not a git repository with a commit: $dir"
+[ "$(g rev-parse --is-inside-work-tree)" = true ] || die "not a work tree (bare or .git directory): $dir"
 prefix=$(g rev-parse --show-prefix) || die "cannot locate the repository root"
 [ -z "$prefix" ] || die "not the repository root: $dir"
 tmp=$(mktemp -d) || die "mktemp failed"; trap 'rm -rf "$tmp"' EXIT
@@ -61,10 +62,14 @@ each lockfile '(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-loc
 for k in test lint build; do
   if exists package.json; then
     blob package.json
-    awk -v k="$k" 'BEGIN { re = "\"" k "\"[[:space:]]*:" }
-      !s && /"scripts"[[:space:]]*:/ { rest = $0; sub(/.*"scripts"[[:space:]]*:/, "", rest); if (rest ~ re) print NR; s = (rest !~ /}[[:space:]]*,?[[:space:]]*}?[[:space:]]*$/); next }
-      s && /^[[:space:]]*}/ { s = 0 }
-      s && $0 ~ re { print NR }' "$tmp/blob" >"$tmp/l"
+    # walk the JSON: print the line of key k only inside the top-level "scripts" object (braces inside strings do not count)
+    awk -v k="$k" '{ n = length($0); for (i = 1; i <= n; i++) { c = substr($0, i, 1)
+        if (s) { if (esc) { esc = 0; str = str c } else if (c == "\\") esc = 1; else if (c == "\"") { s = 0; last = str } else str = str c }
+        else if (c == "\"") { s = 1; str = "" }
+        else if (c == ":") { key = last; if (inside && d == 2 && key == k) print NR }
+        else if (c == "{") { d++; if (d == 2 && key == "scripts") inside = 1; key = "" }
+        else if (c == "}") { if (d == 2) inside = 0; d-- }
+        else if (c == ",") key = "" } }' "$tmp/blob" >"$tmp/l"
     numbers "candidate.$k" package.json <"$tmp/l"
   fi
   for mk in GNUmakefile makefile Makefile; do
@@ -91,7 +96,7 @@ ci_fact jenkins '^Jenkinsfile$'
 
 if has_match '^docs/'; then fact docs docs; else fact docs none; fi
 
-# GitHub uses the first of these that exists. Coverage rule as in installer/sdlc.sh covers(): the last matching rule needs an owner
+# GitHub uses the first of these that exists. Coverage rule: same text as installer/sdlc.sh covers() (tests check they match)
 co=none
 for f in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
   exists "$f" && { co=$f; break; }
@@ -102,7 +107,15 @@ case "$co" in
   none) ;;
   unreadable) fact codeowners.covers_sdlc unknown ;;
   *) blob "$co"
-     if awk '!/^[[:space:]]*#/ && NF { p=$1; if (p=="*"||p=="/.sdlc/"||p=="/.sdlc"||p==".sdlc/"||p==".sdlc"||p=="/.sdlc/**"||p==".sdlc/**") { seen=1; last=($2 ~ /^@./) ? 1 : 0 } } END { exit !(seen && last) }' "$tmp/blob"
+     if awk '
+       # codeowners-rule
+       { sub(/\r$/, "") }
+       !/^[[:space:]]*#/ && NF { p=$1; o=($2 ~ /^@./) ? 1 : 0
+         if (p=="*" || p ~ /^(\*\*\/|\/)?\.sdlc(\/(\*\*)?)?$/) { seen=1; last=o; narrow=0 }
+         else if (p ~ /^(\*\*\/|\/)?\.sdlc\// && !o) narrow=1 }
+       END { exit !(seen && last && !narrow) }
+       # codeowners-rule-end
+       ' "$tmp/blob"
      then fact codeowners.covers_sdlc yes; else fact codeowners.covers_sdlc no; fi ;;
 esac
 

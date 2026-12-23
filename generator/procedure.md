@@ -14,7 +14,7 @@ Turn the inspector's facts into a proposal a human can review. Run from the root
 ## Steps
 1. Run `sh .sdlc/generator/inspect.sh .`. If it fails, report the error and stop.
 2. Stop and say why unless all of these hold:
-   - `git status --porcelain` is empty, and branch `sdlc/tailor-<yyyymmdd>` does not exist;
+   - `git -c core.fsmonitor=false status --porcelain` is empty, and branch `sdlc/tailor-<yyyymmdd>` does not exist;
    - AGENTS.md is a regular file, not a symlink (`test -f AGENTS.md && test ! -L AGENTS.md`);
    - committing runs only kit hooks: `git rev-parse --git-path hooks` prints `.sdlc/hooks`, or the directory it prints holds only
      `*.sample` files. Other hooks are repo code: ask the user before creating the branch. Never turn hooks off.

@@ -9,8 +9,16 @@ nl='
 '
 valid() { case "$1" in *"$nl"*) return 1 ;; esac; printf '%s' "$1" | grep -Eq "$2"; }
 # CODEOWNERS is last-match-wins: the last rule that matches .sdlc/ must have an owner
-covers() { awk '!/^[[:space:]]*#/ && NF { p=$1; if (p=="*"||p=="/.sdlc/"||p=="/.sdlc"||p==".sdlc/"||p==".sdlc"||p=="/.sdlc/**"||p==".sdlc/**") { seen=1; last=($2 ~ /^@/) ? 1 : 0 } } END { exit !(seen && last) }' "$1"; }
-has_owner() { awk -v a="$2" '!/^[[:space:]]*#/ { for (i=2;i<=NF;i++) if (tolower($i)==tolower(a)) f=1 } END { exit !f }' "$1"; }
+covers() { awk '
+  # codeowners-rule
+  { sub(/\r$/, "") }
+  !/^[[:space:]]*#/ && NF { p=$1; o=($2 ~ /^@./) ? 1 : 0
+    if (p=="*" || p ~ /^(\*\*\/|\/)?\.sdlc(\/(\*\*)?)?$/) { seen=1; last=o; narrow=0 }
+    else if (p ~ /^(\*\*\/|\/)?\.sdlc\// && !o) narrow=1 }
+  END { exit !(seen && last && !narrow) }
+  # codeowners-rule-end
+  ' "$1"; }
+has_owner() { awk -v a="$2" '{ sub(/\r$/, "") } !/^[[:space:]]*#/ { for (i=2;i<=NF;i++) if (tolower($i)==tolower(a)) f=1 } END { exit !f }' "$1"; }
 has_agent() { case ",$agent," in *",$1,"*) return 0 ;; esac; return 1; }
 need() { [ $# -ge 2 ] || die "missing value for $1"; }
 
@@ -135,7 +143,7 @@ if [ "$cmd" = init ]; then
   put root "$kit/core/templates/.github/ISSUE_TEMPLATE/task.md" ".github/ISSUE_TEMPLATE/task.md"
   put root "$kit/core/templates/.github/ISSUE_TEMPLATE/break-glass.md" ".github/ISSUE_TEMPLATE/break-glass.md"
   if [ -e "$target/CODEOWNERS" ] || [ -e "$target/.github/CODEOWNERS" ] || [ -e "$target/docs/CODEOWNERS" ]; then say "SKIP   CODEOWNERS (exists)"; skipped=$((skipped+1))
-    for c in CODEOWNERS .github/CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { covers "$target/$c" || add_todo "add '/.sdlc/ @owner' to $c so kit changes need an owner's review"; break; }; done
+    for c in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { covers "$target/$c" || add_todo "add '/.sdlc/ @owner' to $c so kit changes need an owner's review"; break; }; done
   elif [ -n "$owners" ]; then
     ct=$(mktemp) && sed "s#@REPLACE-ME/maintainers#$owners#" "$kit/core/templates/CODEOWNERS" | grep -v '^# Replace' > "$ct"; put root "$ct" "CODEOWNERS"; rm -f "$ct"
   else say "SKIP   CODEOWNERS (pass --owners @org/team)"; add_todo "create CODEOWNERS with human owners (never agent accounts); re-run with --owners"; fi
@@ -246,7 +254,7 @@ if [ "$cmd" = check ]; then
   case ",$ag_cfg," in *",claude,"*) if grep -q 'agents/claude-code/audit\.sh' "$target/.claude/settings.json" 2>/dev/null; then echo "info agent audit hook: wired"; else echo "info agent audit hook: not wired (optional; see docs/12-release-audit.md)"; fi ;; esac
   echo "info team: $tm"
   [ -n "$ag_cfg" ] && [ "$ag_cfg" != none ] && echo "info agents: $ag_cfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)"
-  co=""; for c in CODEOWNERS .github/CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { co="$target/$c"; break; }; done
+  co=""; for c in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { co="$target/$c"; break; }; done
   if [ -n "$co" ]; then
     ok "CODEOWNERS present"
     covers "$co" && ok "CODEOWNERS covers .sdlc/ (last matching rule has an owner)" || bad "CODEOWNERS does not give .sdlc/ an owner (last matching rule wins; add at the end: /.sdlc/ @owner)"
