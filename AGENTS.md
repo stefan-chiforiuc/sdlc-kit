@@ -23,13 +23,13 @@ Rules for any AI agent working in this repository. Humans follow the same proces
 
 ## Claude Code specifics (other agents may ignore)
 - Use the skills in `.claude/skills/` (`phase-close`, `new-adr`, `verify-tool`).
-- Have `gate-reviewer` (agent) review any change to `core/policy/` before commit; you must not self-approve policy changes.
+- Have `gate-reviewer` (agent) review any change to `core/policy/`, `generator/`, `installer/` or `adapters/` before commit; you must not self-approve policy changes.
 - Scratch files go in the session scratchpad, never in the repo.
 - Front desk (when `.claude/agents/orchestrator.md` exists): answer questions and trivial one-step edits yourself; hand any other work to the `orchestrator` agent and relay its short result (docs/13).
 
 ## Project facts
 - Test everything: `OPA=<path> sh tests/run-all.sh` (get OPA: `sh tools/get-opa.sh`). Must print `HARNESS PASS`.
-- Sensitive paths: `core/policy/`, `core/team/`, `.claude/`, `.github/`, `tests/`.
+- Sensitive paths: `core/policy/`, `core/team/`, `.claude/`, `.github/`, `tests/`, `generator/`, `installer/`, `adapters/`.
 - Docs: `docs/`, one topic per file, <= 80 lines; decisions in `docs/adr/` (<= 25 lines).
 - Never fake a result: if a tool could not run, say so in the doc and the commit.
 - Do not open a PR without an explicit user request.
