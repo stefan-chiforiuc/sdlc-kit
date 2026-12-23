@@ -12,7 +12,7 @@
 | 5 ✅ | Installer | `sdlc.sh`: 105 checks (passes on Linux in the harness, 2026-12-08; Git Bash on Windows, 2026-11-20: 98 pass, 7 symlink/python3 checks fail there for environment reasons); `sdlc.ps1` verified on Windows PowerShell 5.1 and PowerShell 7.6 (59 tests each) (ADR 0003, 0007): `init`, `check`, `--dry-run`, non-destructive, tamper detection |
 | 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR |
 | 7 ✅/⚠ | Release & audit | Native OpenSSH-signed releases, self-attested provenance, human-only by key custody, verify, agent audit hook + report (ADR 0009). CI attestation + Scorecard workflows (ADR 0014, unverified until first run). Deferred: SLSA L3, log shipping |
-| 8 | Other platforms | GitLab/Azure DevOps adapters |
+| 8 | Other platforms | GitLab/Azure DevOps adapters; Bitbucket + Trello agent flow saved as a design with draft files (docs/17, ADR 0016 proposed), to be built in its own PR |
 | 9 | Agent team | Front desk + orchestrator, roles/lanes/specialists in `core/team/`, graph (consult, blackboard), budgets (ADR 0011). PRs: core, Claude Code roster + spawn hook, specialists, installer |
 
 Each phase closes only when the harness (`tests/run-all.sh`) passes.

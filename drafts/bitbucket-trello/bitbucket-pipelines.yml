@@ -1,0 +1,52 @@
+image: atlassian/default-image:5
+
+definitions:
+  agents:
+    implementer:
+      provider: claude
+      prompt: "!.agent-ci/prompt.md"
+      permissions:
+        on-ask: deny
+      config:
+        overrides:
+          permissions:
+            allow: ["Read", "Edit", "Write", "Glob", "Grep", "Bash(npm test)", "Bash(npm run lint)"]
+            deny: ["WebFetch", "WebSearch"]
+
+pipelines:
+  pull-requests:
+    "**":
+      - step:
+          name: Checks (same for humans and agents)
+          script:
+            - npm ci
+            - npm run lint
+            - npm test
+
+  custom:
+    agent-task:
+      - step:
+          name: Take card
+          environment: trello-take
+          concurrency-group: take-card
+          auth: { system: { scopes: ["read:git:bitbucket"] } }
+          script:
+            - sh .agent-ci/take.sh
+          artifacts: [".agent/**"]
+      - step:
+          name: Implement
+          environment: agent-run
+          max-time: 45
+          auth: { system: { scopes: ["read:git:bitbucket"] } }
+          script:
+            - npm ci
+            - agent: implementer
+            - git add -A -- . ':!.agent'
+            - git diff --cached --binary "$BITBUCKET_COMMIT" -- . ':!.agent' > .agent/change.patch
+          artifacts: [".agent/**"]
+      - step:
+          name: Publish
+          environment: trello-publish
+          auth: { system: { scopes: ["write:git:bitbucket", "write:pullrequest:bitbucket"] } }
+          script:
+            - sh .agent-ci/publish.sh
