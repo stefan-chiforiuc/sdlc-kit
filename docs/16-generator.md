@@ -1,6 +1,6 @@
 # Generator (Phase 6)
 
-Status: inspector, rubric (`generator/procedure.md`), `/sdlc-tailor` skill and installer wiring built. Not run live by an agent; `sdlc.ps1` change not tested. Decision: ADR 0015.
+Status: inspector, rubric (`generator/procedure.md`), `/sdlc-tailor` skill and installer wiring built. Procedure run once by an agent (below); `/sdlc-tailor` itself not invoked; `sdlc.ps1` change not tested. Decision: ADR 0015.
 
 The rubric runs on an installed, committed repo, so it differs from the criteria: no `init` command (criterion 4; it proposes settings snippets) and owners are asked for, never derived from history (criterion 5). Its rules are instructions to an agent, checked only by static tests.
 `disable-model-invocation: true` stops the agent loading the skill itself (checked in code.claude.com/docs/en/skills, 2026-12-23).
@@ -39,7 +39,14 @@ Limits: results depend on history depth. Point it only at a clone you made: a ha
 3. Done: `generator/inspect.sh`.
 4. Done: `generator/procedure.md` and the `sdlc-tailor` skill.
 5. Done, except a PowerShell test run: both installers ship them.
-6. A human does one live run on a real repo (`/sdlc-tailor`); until then Phase 6 stays open.
+6. Closed by maintainer decision (2026-12-23) on the run below, instead of the human-started `/sdlc-tailor` run first planned.
+
+## Run record (2026-12-23, `agent-mission-control`, Linux)
+- An agent followed `generator/procedure.md` at the maintainer's request, in a session that had built the setup and knew the expected result.
+- Result: the maintainer approved the exact line first; one local commit filled only "Sensitive paths" in AGENTS.md; PR body drafted; tailoring branch not pushed, no PR.
+- Evidence: branch `sdlc/tailor-20261223`, commit `0f3f5a4` on base `7c6a0f6` (base pushed; the tailoring commit and PR draft are local only and may be lost).
+- Commands and docs fields stayed empty (`stack=unknown`, `docs=none`); profile stayed `team` although `small` was suggested (`authors.count=3` included the agent's own commits).
+- Not exercised: the slash command, the guard in a live tailoring session, command proposals (step 3), refusals (dirty tree, existing branch), hostile repo text, Windows.
 
 ## Open questions
 - Is GitHub-only CI enough for v0? Are re-runs on an initialised repo in scope?
