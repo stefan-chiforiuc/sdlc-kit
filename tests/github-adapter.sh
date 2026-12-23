@@ -3,7 +3,7 @@
 root=$(cd "$(dirname "$0")/.." && pwd); A="$root/adapters/platform/github/apply.sh"; AU="$root/adapters/platform/github/audit-issue.sh"
 fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 ORIGPATH=$PATH; tmp=$(mktemp -d); trap 'PATH=$ORIGPATH; rm -rf "$tmp"' EXIT; mkdir "$tmp/bin" "$tmp/stub"
-for t in sh git grep sed awk tr head tail wc cat cp mv cut sort seq dirname mktemp chmod python3; do p=$(command -v $t) && ln -s "$p" "$tmp/bin/$t"; done
+for t in sh git grep sed awk tr head tail wc cat cp mv cut sort seq dirname mktemp chmod mkdir python3; do p=$(command -v $t) && ln -s "$p" "$tmp/bin/$t"; done
 # stub curl modelled on `curl -sS -o FILE -w '%{http_code}'`: HTTP errors are NOT curl failures (exit 0, status printed, body in FILE).
 # unknown GET -> 404 {"message":"Not Found"}; FAIL_<METHOD>_<path> file -> HTTP 500 (legacy); lines "key|code|message" in $STUB_DIR/fails inject any status;
 # lines "key" in $STUB_DIR/neterr make curl exit 6. Logs request, argv and the header file content separately.
@@ -114,7 +114,11 @@ echo '{"permission":"write","role_name":"write"}' > "$STUB_DIR/GET__repos_o_r_co
 sh "$A" check >/dev/null 2>&1 && ok "check passes agent write" || bad "check passes agent write"
 printf '* @bot\n' > CODEOWNERS; checkfails && ok "check fails agent in CODEOWNERS" || bad "check fails agent in CODEOWNERS"
 printf '* @bottle\n' > CODEOWNERS; sh "$A" check >/dev/null 2>&1 && ok "CODEOWNERS similar name not a false hit" || bad "CODEOWNERS similar name not a false hit"
-mv CODEOWNERS CODEOWNERS.gone; checkfails && ok "check fails no CODEOWNERS" || bad "check fails no CODEOWNERS"
+mkdir -p .github docs; printf '* @bot\n' > .github/CODEOWNERS; checkfails && ok "check reads .github/CODEOWNERS before the root file" || bad "root CODEOWNERS masked an agent in .github/"
+mv .github/CODEOWNERS .github/CODEOWNERS.gone; mv CODEOWNERS CODEOWNERS.gone; checkfails && ok "check fails no CODEOWNERS" || bad "check fails no CODEOWNERS"
+printf '* @humans\n' > docs/CODEOWNERS; sh "$A" check >/dev/null 2>&1 && ok "docs/CODEOWNERS is found" || bad "docs/CODEOWNERS reported missing"
+printf '* @bot\n' > docs/CODEOWNERS; checkfails && ok "agent in docs/CODEOWNERS fails" || bad "agent in docs/CODEOWNERS accepted"
+mv docs/CODEOWNERS docs/CODEOWNERS.gone
 printf '* @humans\n' > CODEOWNERS; echo '[]' > "$LIST"; checkfails && ok "check fails missing ruleset" || bad "check fails missing ruleset"
 echo '[{"id":42,"name":"sdlc-default-branch"}]' > "$LIST"; mv "$RS" "$RS.gone"; checkfails && ok "check fails when ruleset unreadable" || bad "check fails when ruleset unreadable"
 

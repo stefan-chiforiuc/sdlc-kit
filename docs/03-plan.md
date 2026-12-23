@@ -35,7 +35,6 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 - Which stack presets (if any) beyond core, and when?
 - Generator gaps: no agent behaviour is tested; refusing prose-like names is agent judgement (the user's yes before the AGENTS.md edit is the control); the `core.fsmonitor` barrier is checked by text only; a hand-crafted `.git` (filters in the rubric's `git status`) is trusted.
 - CODEOWNERS: a later ownerless pattern not starting with `.sdlc` (`**`, `config`, `policy/`, `*.yml`) is not detected, nor an invalid extra token; an email as the first owner is refused, but one listed after an `@` owner is not checked against `agent_accounts`; the inspector counts an agent owner as covered; symlinked files are followed by `check`.
-- `adapters/platform/github/apply.sh` still reads the root CODEOWNERS before `.github/` and never `docs/`, so it can miss an agent owner.
 - `sdlc.ps1`: the generator wiring and the CODEOWNERS changes have not been run.
 - Guard false positive, not fixed (`--` after `remote` is a real bypass if skipped): `git log --grep remote -- rm` is blocked.
 - Isolation (ADR 0012): run agents in a devcontainer or the Claude Code sandbox (WSL2) as the real boundary; the regex guard is frozen as a speed bump. Deferred, needs a human decision on tooling.
