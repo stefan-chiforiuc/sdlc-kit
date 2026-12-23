@@ -67,6 +67,8 @@ Start with [what is the SDLC](docs/01-what-is-sdlc.md) and [principles](docs/02-
 | [14-agent-lanes](docs/14-agent-lanes.md) | Lanes, Ready/Done, budgets, re-routing |
 | [15-host-facts](docs/15-host-facts.md) | Known host limits, getting OPA and Python on Windows |
 | [17-bitbucket-trello](docs/17-bitbucket-trello.md) | Saved design, not built: Trello card to agent sandbox to Bitbucket PR |
+| [18-kit-review](docs/18-kit-review.md) | Review of the kit: gaps, what to keep, cut and add (not decided) |
+| [19-agent-sandbox-github](docs/19-agent-sandbox-github.md) | Saved setup: agents in a container with their own GitHub App |
 | [07-self-review](docs/07-self-review.md), [adr/](docs/adr) | Audit of our own work; decisions |
 
 ## License

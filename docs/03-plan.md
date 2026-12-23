@@ -26,6 +26,7 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 5. Release: protected environment, human approver, provenance attached.
 
 ## Open questions
+- Kit review (docs/18, not decided): read it before starting Phase 6, 8 or 9 work; it proposes a much smaller kit. Agent identity and sandbox setup is saved in docs/19.
 - Gates not yet applied anywhere. The repo is public as `stefan-chiforiuc/sdlc-kit` (2026-12-08, MIT) and GitHub's rulesets endpoint now answers 200 (it was a 403 plan limit while private, ADR 0013). Next, human steps in order: (1) confirm the `harness` workflow is green on the public repo (the ruleset requires that check); (2) `plan` with `SDLC_PROFILE=solo`; (3) `apply --yes` with an admin token; (4) `check` (`SDLC_NO_AGENTS=1 SDLC_NO_DEPLOY=1` until an agent account or deploy exists). Linear history then means squash or rebase merges only.
 - Windows: `tools/get-opa.ps1` so `tests/run-all.sh` can run on Windows; test `sdlc.ps1` symlink refusal (needs Developer Mode).
 - Phase 7 deferred items: SLSA L3 builds, shipping the agent audit log to a central store, running release scripts on Windows.
