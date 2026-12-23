@@ -9,8 +9,8 @@ controls:
   - instructions-loaded: advisory        # CLAUDE.md imports AGENTS.md (mechanism verified in Claude Code docs); a model can still ignore instructions
   - no-direct-push-default: partial      # parses git segments (refspecs, +, quotes, -C/-c, force flags, protected current branch); known gaps below
   - no-hook-bypass: partial              # --no-v* abbreviations, commit -n forms, core.hooksPath, GIT_CONFIG*
-  - no-merge-approve: partial            # gh pr merge/review --approve and pulls/N/(merge|reviews) API paths; other API clients not covered
-  - no-platform-admin: partial           # apply.sh ... apply
+  - no-merge-approve: partial            # gh pr merge/review --approve and pulls/N/(merge|reviews) API paths, and the GitLab equivalents; other API clients not covered
+  - no-platform-admin: partial           # GitLab settings writes by pattern (docs/11); apply.sh ... apply
   - protect-sdlc-config: partial         # file tools (Edit/Write/NotebookEdit) solid; shell writes are heuristic
   - team-spawn-rules: partial            # spawn.sh: a team role starts only the roles it consults (roles.yml) plus Explore/Plan; only the orchestrator starts writing roles. Relies on hook fields agent_type/subagent_type
   - ask-sensitive-paths: partial        # hook asks for CODEOWNERS, .github/, AGENTS.md, CLAUDE.md, skills, agents, .cursor, and .sdlc/guard-ask-paths entries; not tested live

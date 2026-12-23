@@ -56,7 +56,7 @@ Exit codes (ADR 0016): 0 all good; 1 drift, failure or something unreadable; 3 o
 - To confirm on a live project: replacing push levels in one request, paging of protected environments, trial plan names, and that a quoted `/command` in an audit issue does nothing.
 - Only Premium records rule changes. `check` proves that its token can read audit events, not that the record is complete.
 - Group-level protected environments, security policies and external status checks are not read.
-- **Agent guard gap:** the Claude guard blocks `apply.sh apply` typed plainly, but not `./apply.sh "apply" --yes` (GitHub's too), direct `curl` or `glab api` writes to GitLab, or `glab mr merge` and `glab mr approve`. Closing it means changing `guard.sh`, a human decision. Until then, never give an agent a Maintainer token.
+- The Claude guard blocks an agent's `apply`, `glab mr merge|approve` and direct writes to these settings, by text pattern only (gaps: docs/11, ADR 0012). It is a speed bump: never give an agent a Maintainer token.
 
 ## CODEOWNERS on GitLab
 Read from `CODEOWNERS`, `docs/`, then `.gitlab/`; never `.github/`. The installer and inspector count only rules before the first `[section]`, treat any `!` exclusion or malformed heading there as not covered, and need the trailing slash in `/.sdlc/` (`/.sdlc/**` reaches one level only).

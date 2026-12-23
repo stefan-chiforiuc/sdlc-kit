@@ -26,7 +26,7 @@ So GitLab Free and Bitbucket Free or Standard cannot enforce human approval. Pla
 ## Kit changes outside the adapters
 - Installer (sh and ps1), done: detects `gitlab.com`, `dev.azure.com`, `visualstudio.com`, `bitbucket.org` by the remote's host (also ssh aliases such as `gitlab.com-work`), never by its path; an unknown host keeps the installed platform or is named in a note. Until an adapter exists it says so and installs `none`; `--platform` refuses it.
 - CODEOWNERS, done for GitLab: `check` and the inspector use the platform's locations and syntax.
-- Guard, open: it does not block direct writes to the GitLab API, `glab mr merge` or `glab mr approve`. That needs a change to `guard.sh` and a human go-ahead (details in `18-gitlab-adapter.md`).
+- Guard, done for GitLab: merge, approve and settings writes are blocked by pattern, as for GitHub (ADR 0012 amendment). Each new platform needs the same.
 - Harness adapter contract, done: `tests/contract.sh`, ADR 0016.
 
 ## Order (one PR each)
@@ -37,7 +37,7 @@ So GitLab Free and Bitbucket Free or Standard cannot enforce human approval. Pla
 
 ## Open questions
 - Plan tiers, answered 2026-12-23: use whatever each plan offers and name what it cannot enforce (ADR 0016).
-- Can you provide a throwaway project and token on any of the three for a live test?
+- Live tests: no throwaway project is available (answered 2026-12-23), so adapters stay "not verified live".
 - Self-managed GitLab, Azure DevOps Server or Bitbucket Data Center: out of scope unless you need them.
 
 ## Sources

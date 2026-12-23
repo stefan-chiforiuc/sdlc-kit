@@ -24,5 +24,5 @@ limits:
   - no-bypass: a Maintainer or Owner can change or remove the protection, as a GitHub admin can, and so can anyone a rule allows to unprotect; check fails on that only if GitLab shows it. Only Premium records it
   - agent-no-admin: members of code owner groups, email owners and tokens are not checked, nor a custom role GitLab does not show; a project access token acts as a bot user that must be listed in SDLC_AGENT_ACCOUNTS
   - group-level protected environments, security policies and external status checks (Ultimate) are not read
-  - the agent guard hook blocks `apply.sh apply` typed plainly, but not direct writes to the GitLab API; never give an agent a Maintainer token
+  - the agent guard hook blocks apply and direct GitLab writes by text pattern only (docs/11); never give an agent a Maintainer token
   - solo profile: the cooling-off delay is policy-only
