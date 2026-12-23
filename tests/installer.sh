@@ -88,7 +88,7 @@ newtarget t10; echo 'module x' > go.mod; echo x > requirements.txt; o=$(out init
 has "$o" "platform=none" && has "$o" "stack=node,python,go" && [ ! -d .sdlc/adapters ] && ok "no remote: platform none, no adapter, stacks detected" || bad "platform none / stacks"
 
 # 12 kit update flow with a copied kit
-k="$tmp/kit"; mkdir "$k"; cp -R "$root/core" "$root/adapters" "$root/installer" "$root/VERSION" "$k/"
+k="$tmp/kit"; mkdir "$k"; cp -R "$root/core" "$root/adapters" "$root/generator" "$root/installer" "$root/VERSION" "$k/"
 newtarget t11 https://github.com/acme/app.git; sh "$k/installer/sdlc.sh" init --owners @a/b >/dev/null
 echo '# kit change' >> "$k/core/gates/license.sh"
 o=$(sh "$k/installer/sdlc.sh" init --owners @a/b 2>&1); has "$o" "UPDATE .sdlc/gates/license.sh" && ok "kit change updates unmodified file" || bad "kit change updates unmodified file"
@@ -150,7 +150,7 @@ newtarget t21 https://github.com/acme/app.git; ln -s "$tmp/pp" CLAUDE.md
 o=$(out init --owners @a/b --agent claude 2>&1); [ $? -ne 0 ] && [ ! -e .sdlc ] && ok "symlinked project file refused before any write (no partial install)" || bad "no partial install"
 # 19 agent adapters
 newtarget t22 https://github.com/acme/app.git; o=$(out init --owners @a/b --agent claude,copilot,cursor,codex)
-for f in CLAUDE.md .claude/settings.json .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool/SKILL.md .claude/agents/gate-reviewer.md .github/copilot-instructions.md .cursor/rules/sdlc.mdc .sdlc/agents/claude-code/guard.sh .sdlc/agents/claude-code/settings.json; do [ -f "$f" ] || bad "agent file missing: $f"; done; ok "agent files created"
+for f in CLAUDE.md .claude/settings.json .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool/SKILL.md .claude/skills/sdlc-tailor/SKILL.md .claude/agents/gate-reviewer.md .github/copilot-instructions.md .cursor/rules/sdlc.mdc .sdlc/agents/claude-code/guard.sh .sdlc/agents/claude-code/settings.json; do [ -f "$f" ] || bad "agent file missing: $f"; done; ok "agent files created"
 grep -q '^agent=claude,copilot,cursor,codex' .sdlc/config && ok "agents recorded in config" || bad "agents recorded in config"
 [ -x .sdlc/agents/claude-code/guard.sh ] && grep -q 'agents/claude-code/guard.sh' .claude/settings.json && ok "guard installed and wired" || bad "guard installed and wired"
 git add -A; o=$(out check); [ $? -eq 0 ] && has "$o" "claude: guard hook wired" && has "$o" "copilot: instructions point" && has "$o" "cursor: rule points" && ok "check verifies each configured agent" || bad "check verifies each configured agent"
@@ -167,6 +167,17 @@ git add -A; o=$(out check); [ $? -ne 0 ] && has "$o" "does not wire" && ok "chec
 cp .sdlc/agents/claude-code/settings.json .claude/settings.json; git add -A; o=$(out check); [ $? -eq 0 ] && ok "check passes once guard is wired" || bad "check passes once guard is wired"
 o=$(out init --agent claude,foo 2>&1); [ $? -ne 0 ] && ok "mixed valid/invalid agent list rejected" || bad "mixed agent list rejected"
 newtarget t24 https://github.com/acme/app.git; o=$(out init --owners @a/b); [ ! -d .claude ] && [ ! -d .cursor ] && grep -q '^agent=none' .sdlc/config && ok "no --agent: no agent files" || bad "no --agent: no agent files"
+[ -x .sdlc/generator/inspect.sh ] && [ -f .sdlc/generator/procedure.md ] && ok "generator installed without an agent" || bad "generator not installed"
+git add -A; git commit -qm "chore: kit" >/dev/null 2>&1; sh .sdlc/generator/inspect.sh . 2>/dev/null | grep -qx 'sdlc=present' && ok "installed inspector runs" || bad "installed inspector"
+echo '# x' >> .sdlc/generator/procedure.md; o=$(out check); [ $? -ne 0 ] && has "$o" "modified .sdlc/generator/procedure.md" && ok "check flags a changed generator file" || bad "changed rubric not detected"
+newtarget t24b https://github.com/acme/app.git; mkdir -p .claude/skills/sdlc-tailor; echo mine > .claude/skills/sdlc-tailor/SKILL.md
+out init --owners @a/b --agent claude >/dev/null; [ "$(cat .claude/skills/sdlc-tailor/SKILL.md)" = mine ] && ok "existing tailor skill kept" || bad "tailor skill overwritten"
+newtarget t24c https://github.com/acme/app.git; mkdir -p .sdlc "$tmp/elsewhere"; ln -s "$tmp/elsewhere" .sdlc/generator
+o=$(out init --owners @a/b 2>&1); [ $? -ne 0 ] && [ -z "$(ls "$tmp/elsewhere")" ] && ok "symlinked .sdlc/generator refused" || bad "wrote through .sdlc/generator link"
+newtarget t24d https://github.com/acme/app.git; mkdir -p .claude/skills "$tmp/elsewhere2"; ln -s "$tmp/elsewhere2" .claude/skills/sdlc-tailor
+o=$(out init --owners @a/b --agent claude 2>&1); [ $? -ne 0 ] && [ -z "$(ls "$tmp/elsewhere2")" ] && ok "symlinked tailor skill dir refused" || bad "wrote through skill link"
+# the symlink preflight names every entry separately (a missing space once merged two)
+grep -q '^  for g in .* \.claude/agents \.claude/agents/gate-reviewer\.md ' "$I" && ok "preflight list intact" || bad "preflight list corrupted"
 
 # 20 wiring check cannot be fooled by a string, a comment, a single matcher, or onFailure override
 newtarget t25 https://github.com/acme/app.git; out init --owners @a/b --agent claude --team none >/dev/null; git add -A

@@ -10,7 +10,7 @@
 | 3 ✅ | GitHub adapter | `apply.sh plan/apply/check`: ruleset per profile, agent-no-admin and drift check, audit issues (ADR 0006); deployment environments with required human reviewers (ADR 0010) |
 | 4 ✅ | Agent adapters | Honest control contract (ADR 0008); Claude Code guard/settings/skills/reviewer (tested), Copilot/Cursor/Codex pointers (no client-side controls claimed) |
 | 5 ✅ | Installer | `sdlc.sh`: 105 checks (passes on Linux in the harness, 2026-12-08; Git Bash on Windows, 2026-11-20: 98 pass, 7 symlink/python3 checks fail there for environment reasons); `sdlc.ps1` verified on Windows PowerShell 5.1 and PowerShell 7.6 (59 tests each) (ADR 0003, 0007): `init`, `check`, `--dry-run`, non-destructive, tamper detection |
-| 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR. Inspector built; rubric, skill and installer pending (ADR 0015, `16-generator.md`) |
+| 6 | Generator | Agent skill that inspects a repo and proposes tailored config as a PR. Built, open until a live run; `sdlc.ps1` change untested (ADR 0015, `16-generator.md`) |
 | 7 ✅/⚠ | Release & audit | Native OpenSSH-signed releases, self-attested provenance, human-only by key custody, verify, agent audit hook + report (ADR 0009). CI attestation + Scorecard workflows (ADR 0014, unverified until first run). Deferred: SLSA L3, log shipping |
 | 8 | Other platforms | GitLab/Azure DevOps adapters |
 | 9 | Agent team | Front desk + orchestrator, roles/lanes/specialists in `core/team/`, graph (consult, blackboard), budgets (ADR 0011). PRs: core, Claude Code roster + spawn hook, specialists, installer |
@@ -34,6 +34,7 @@ Emergency: recorded, human-only break-glass (ADR 0004).
 - Break-glass: confirm follow-up window (3 working days) and who may be on the list.
 - Which stack presets (if any) beyond core, and when?
 - Generator inspector gaps (gate round 2): lazy-fetch barriers and `core.fsmonitor=false` untested; a one-line `package.json` can give a false command candidate; pointing it at a `.git` or bare directory is untested.
+- Generator rubric gaps: no agent behaviour is tested; refusing prose-like names is agent judgement (the user's yes before the AGENTS.md edit is the control); `git status` in the rubric still honours a hand-crafted `.git`; `sdlc.ps1` wiring untested.
 - CODEOWNERS check (installer and inspector): an agent owner counts as covered, a later ownerless `.sdlc/config` rule is ignored, email owners report no; the installer reads the root file first, GitHub reads `.github/` first.
 - Guard false positive, not fixed (`--` after `remote` is a real bypass if skipped): `git log --grep remote -- rm` is blocked.
 - Isolation (ADR 0012): run agents in a devcontainer or the Claude Code sandbox (WSL2) as the real boundary; the regex guard is frozen as a speed bump. Deferred, needs a human decision on tooling.

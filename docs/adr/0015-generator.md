@@ -1,6 +1,6 @@
 # 0015 Generator: deterministic inspector, agent proposal
 
-Status: accepted (2026-12-23); inspector built; rubric, skill and installer pending
+Status: accepted (2026-12-23); built; no live run yet
 
 ## Context
 Phase 6 tailors the kit to a target repo. The installer only detects platform and stack and leaves TODOs. No Node/Python (ADR 0003); agents cannot write `.sdlc/` (ADR 0008); no PR without an explicit user request.

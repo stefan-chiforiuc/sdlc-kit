@@ -1,6 +1,10 @@
 # Generator (Phase 6)
 
-Status: inspector built (`generator/inspect.sh`, `tests/generator.sh`); tasks 4-6 not started. Decision: ADR 0015.
+Status: inspector, rubric (`generator/procedure.md`), `/sdlc-tailor` skill and installer wiring built. Not run live by an agent; `sdlc.ps1` change not tested. Decision: ADR 0015.
+
+The rubric runs on an installed, committed repo, so it differs from the criteria: no `init` command (criterion 4; it proposes settings snippets) and owners are asked for, never derived from history (criterion 5). Its rules are instructions to an agent, checked only by static tests.
+`disable-model-invocation: true` stops the agent loading the skill itself (checked in code.claude.com/docs/en/skills, 2026-12-23).
+Trust: before `/sdlc-tailor`, make sure `.sdlc/generator/` and the skill match the kit's copies; `init` keeps files a repo already had.
 
 ## Inspector
 `sh generator/inspect.sh [repo-root]` prints sorted `key=value` facts about HEAD, or fails with no output. Choices in v0:
@@ -33,15 +37,12 @@ Limits: results depend on history depth. Point it only at a clone you made: a ha
 1. Done: ADR 0015 accepted.
 2. Done: `tests/generator.sh`, wired into `run-all.sh`.
 3. Done: `generator/inspect.sh`.
-4. `generator/procedure.md` and `adapters/agent/claude-code/skills/sdlc-tailor/SKILL.md`.
-5. `installer/sdlc.sh` and `.ps1` ship them; installer tests; update `10-installer.md`.
-6. `gate-reviewer` pass; a human adds the skill to this repo and does one live run.
+4. Done: `generator/procedure.md` and the `sdlc-tailor` skill.
+5. Done, except a PowerShell test run: both installers ship them.
+6. A human does one live run on a real repo (`/sdlc-tailor`); until then Phase 6 stays open.
 
 ## Open questions
-- Default output: report only with a branch on request, or always a local branch?
 - Is GitHub-only CI enough for v0? Are re-runs on an initialised repo in scope?
-- Verify `disable-model-invocation` exists (`verify-tool`) before relying on it.
-- Threat review of the rubric (`security`) before building it.
 - Add `generator/` to the sensitive paths in `AGENTS.md`? (human decision)
 
 ## Risks

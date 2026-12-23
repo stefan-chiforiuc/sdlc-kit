@@ -143,6 +143,27 @@ commit init; run cfg
 want "sdlc config: known values only" sdlc=present sdlc.profile=solo sdlc.platform=github sdlc.agent=claude,codex sdlc.team=invalid
 case "$out" in *ignore-previous*) bad "free text from config printed" ;; *) ok "free text from config is not printed" ;; esac
 
+# rubric and skill: user-invoked only, no pre-approved tools, no publishing commands (static checks; the agent's behaviour is not tested)
+P="$root/generator/procedure.md"; S="$root/adapters/agent/claude-code/skills/sdlc-tailor/SKILL.md"
+[ -f "$P" ] && [ -f "$S" ] && ok "rubric and skill exist" || bad "rubric or skill missing"
+fm=$(awk 'NR==1 && $0=="---" { f=1; next } f && $0=="---" { exit } f' "$S")
+printf '%s\n' "$fm" | grep -qx 'disable-model-invocation: true' && ! printf '%s\n' "$fm" | grep -q '^allowed-tools' && ok "skill is user-invoked and pre-approves nothing" || bad "skill frontmatter"
+grep -qE 'gh (pr|api|repo|release)|git .*(push|merge)|(curl|wget) |--no-verify|--no-hooks|--force|--platform none|--license none' "$P" "$S" && bad "rubric or skill contains a publishing or weakening command" || ok "no publishing or weakening commands"
+miss=; for r in 'until the user has seen the exact lines' 'Do not run the repo' 'not a symlink' 'Never turn hooks off' 'reads like a sentence or an instruction' \
+  '(incomplete)' '(unverified)' 'Never quote file' 'paths in lower case' 'added lines only' 'no new triggers, permissions or secrets'; do
+  grep -qF -- "$r" "$P" || miss="$miss [$r]"; done
+[ -z "$miss" ] && ok "rubric keeps its safety rules (text check only)" || bad "rubric lost rules:$miss"
+grep -qF '.sdlc/generator/procedure.md' "$S" && grep -qF '.sdlc/generator/inspect.sh' "$P" && ok "skill and rubric use the installed paths" || bad "installed paths"
+
+# the installed guard must let the rubric's own commands through, and the hooks command must follow the configured path
+repo guarded || exit 1; commit init; git checkout -q -b claude/x
+sed -n 's/.*`\(\(git\|sh\|test\) [^`]*\)`.*/\1/p' "$P" >"$t/cmds"
+blocked=; while IFS= read -r c; do
+  printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | sh "$root/adapters/agent/claude-code/guard.sh" >/dev/null 2>&1 || blocked="$blocked [$c]"
+done <"$t/cmds"
+[ "$(wc -l <"$t/cmds")" -ge 3 ] && [ -z "$blocked" ] && ok "the guard allows the rubric's commands" || bad "rubric commands blocked or not found:$blocked"
+grep -qF 'git rev-parse --git-path hooks' "$P" && git config core.hooksPath .sdlc/hooks && [ "$(git rev-parse --git-path hooks)" = .sdlc/hooks ] && ok "the hooks command reports the kit hooks path" || bad "hooks path command"
+
 # the installer and the inspector know the same stack markers
 a=$(sed -n 's/^ *for m in \(package\.json:node.*\); do$/\1/p' "$root/installer/sdlc.sh"); b=$(sed -n 's/^ *for m in \(package\.json:node.*\); do$/\1/p' "$I")
 [ -n "$a" ] && [ "$a" = "$b" ] && ok "stack markers match the installer" || bad "stack markers differ"

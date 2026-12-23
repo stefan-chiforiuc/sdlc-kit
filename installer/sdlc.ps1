@@ -152,7 +152,7 @@ if ($cmd -eq 'init') {
   $agentTxt = if ($agent) { $agent } else { 'none' }
   Write-Output "sdlc init: target=$target platform=$platform profile=$profileName stack=$stack agent=$agentTxt team=$team"
 
-  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/agents', '.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/team', '.sdlc/team/roles.yml', '.sdlc/team/lanes.yml', '.sdlc/team/specialists.yml', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
+  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/skills/sdlc-tailor', '.claude/skills/sdlc-tailor/SKILL.md', '.sdlc/generator', '.sdlc/generator/inspect.sh', '.sdlc/generator/procedure.md', '.claude/agents','.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/team', '.sdlc/team/roles.yml', '.sdlc/team/lanes.yml', '.sdlc/team/specialists.yml', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
   # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
   foreach ($d in 'adapters/agent/claude-code/agents', 'adapters/agent/claude-code/agents/specialists') {
     $dp = Join-Path $kit $d
@@ -168,6 +168,7 @@ if ($cmd -eq 'init') {
     foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $kit "adapters/platform/$platform") -File | Sort-Object Name)) { Put 'managed' $f.FullName ".sdlc/adapters/$platform/$($f.Name)" }
   }
   Put 'managed' (Join-Path $kit 'VERSION') '.sdlc/VERSION'
+  foreach ($f in 'inspect.sh', 'procedure.md') { Put 'managed' (Join-Path $kit "generator/$f") ".sdlc/generator/$f" }
   if ($team -ne 'none') { foreach ($f in 'roles.yml', 'lanes.yml', 'specialists.yml') { Put 'managed' (Join-Path $kit "core/team/$f") ".sdlc/team/$f" } }
   foreach ($f in 'AGENTS.md', 'CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { Put 'managed' (Join-Path $kit "core/templates/$f") ".sdlc/templates/$f" }
   # user config: profiles.yml with chosen profile (copy only if absent)
@@ -209,6 +210,7 @@ if ($cmd -eq 'init') {
     Put 'root' (Join-Path $ak 'settings.json') '.claude/settings.json'
     Put 'root' (Join-Path $ak 'skills/pr-ready/SKILL.md') '.claude/skills/pr-ready/SKILL.md'
     Put 'root' (Join-Path $ak 'skills/verify-tool/SKILL.md') '.claude/skills/verify-tool/SKILL.md'
+    Put 'root' (Join-Path $ak 'skills/sdlc-tailor/SKILL.md') '.claude/skills/sdlc-tailor/SKILL.md'
     Put 'root' (Join-Path $ak 'agents/gate-reviewer.md') '.claude/agents/gate-reviewer.md'
     if ($team -ne 'none') {
       foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $ak 'agents') -Filter *.md -File | Where-Object { $_.Name -ne 'gate-reviewer.md' } | Sort-Object Name)) { Put 'root' $f.FullName ".claude/agents/$($f.Name)" }
