@@ -1,6 +1,6 @@
 # SDLC kit installer for Windows PowerShell 5.1+ (also works in PowerShell 7). Needs only git (Git for Windows also provides sh).
-# STATUS: verified 2026-11-22 under PowerShell 7.6.10 (tests/installer.ps1, 82 checks) and 2026-12-23 on Linux with PowerShell 7.4.6 (116 checks, not on Windows); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. Symlink refusal untested on Windows.
-# Usage: powershell -File installer\sdlc.ps1 init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
+# STATUS: verified 2026-11-22 under PowerShell 7.6.10 (tests/installer.ps1, 82 checks) and 2026-12-23 on Linux with PowerShell 7.4.6 (139 checks, not on Windows); Windows PowerShell 5.1 last verified 2026-11-20 (59 checks), not re-run since. Symlink refusal untested on Windows.
+# Usage: powershell -File installer\sdlc.ps1 init|check [--target DIR] [--profile team|small|solo] [--platform github|gitlab|none]
 #          [--agent claude,copilot,cursor,codex] [--team core|full|none] [--owners @org/team] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc\ are updated only if you have not modified them.
 $ErrorActionPreference = 'Stop'
@@ -42,17 +42,22 @@ $null = Run git -C $target rev-parse --git-dir
 if ($script:rc -ne 0) { Die 'target is not a git repository' }
 
 # CODEOWNERS is last-match-wins: the last rule that matches .sdlc/ must have an owner
-function Covers($path) {
-  $seen = $false; $last = $false; $narrow = $false
+# GitLab ($gl): only rules before the first [Section] count, a directory rule must end in "/". A "!" exclusion and a malformed heading fail closed
+function Covers($path, $gl) {
+  $seen = $false; $last = $false; $narrow = $false; $excl = $false
   foreach ($l in (Get-Content -LiteralPath $path)) {
     $t = $l.Trim(); if (-not $t -or $t.StartsWith('#')) { continue }
+    if ($gl -and $l -cmatch '^\^?\[[^\]]*[A-Za-z0-9][^\]]*\](\[[0-9]+\])?([ \t]+[@A-Za-z0-9_./+ \t-]*)?$') { break }
+    if ($gl -and $t -match '^(!|\^?\[)') { $excl = $true; continue }
     $f = $t -split '\s+'
     $o = ($f.Count -gt 1 -and $f[1] -cmatch '^@.')
-    if ($f[0] -ceq '*' -or $f[0] -cmatch '^(\*\*/|/)?\.sdlc(/(\*\*)?)?$') { $seen = $true; $last = $o; $narrow = $false }
-    elseif ($f[0] -cmatch '^(\*\*/|/)?\.sdlc/' -and -not $o) { $narrow = $true }
+    if ($f[0] -ceq '*' -or ($f[0] -cmatch '^(\*\*/|/)?\.sdlc(/(\*\*)?)?$' -and (-not $gl -or $f[0].EndsWith('/')))) { $seen = $true; $last = $o; $narrow = $false }
+    elseif ($f[0] -cmatch '^(\*\*/|/)?\.sdlc(/|$)' -and -not $o) { $narrow = $true }
   }
-  return ($seen -and $last -and -not $narrow)
+  return ($seen -and $last -and -not $narrow -and -not $excl)
 }
+# where each platform looks for CODEOWNERS, first match wins
+function CoFiles($p) { if ($p -eq 'gitlab') { return @('CODEOWNERS', 'docs/CODEOWNERS', '.gitlab/CODEOWNERS') }; return @('.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS') }
 function HasOwner($path, $who) {
   foreach ($l in (Get-Content -LiteralPath $path)) {
     $t = $l.Trim(); if (-not $t -or $t.StartsWith('#')) { continue }
@@ -182,7 +187,7 @@ if ($cmd -eq 'init') {
   if ($pnote) { Write-Output $pnote }
   if ($noAdapter) { Write-Output "NOTE: origin is on $noAdapter, but this kit has no $noAdapter adapter yet: no server-side gate is configured (docs/17)" }
 
-  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/skills/sdlc-tailor', '.claude/skills/sdlc-tailor/SKILL.md', '.sdlc/generator', '.sdlc/generator/inspect.sh', '.sdlc/generator/procedure.md', '.claude/agents','.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/team', '.sdlc/team/roles.yml', '.sdlc/team/lanes.yml', '.sdlc/team/specialists.yml', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md') { NoLink $g }
+  foreach ($g in '.claude', '.claude/settings.json', '.claude/skills', '.claude/skills/pr-ready', '.claude/skills/pr-ready/SKILL.md', '.claude/skills/verify-tool', '.claude/skills/verify-tool/SKILL.md', '.claude/skills/sdlc-tailor', '.claude/skills/sdlc-tailor/SKILL.md', '.sdlc/generator', '.sdlc/generator/inspect.sh', '.sdlc/generator/procedure.md', '.claude/agents','.claude/agents/gate-reviewer.md', '.cursor', '.cursor/rules', '.cursor/rules/sdlc.mdc', '.github/copilot-instructions.md', '.sdlc/agents', '.sdlc/team', '.sdlc/team/roles.yml', '.sdlc/team/lanes.yml', '.sdlc/team/specialists.yml', '.sdlc/release', '.sdlc/release/allowed_signers', '.sdlc', '.sdlc/MANIFEST', '.sdlc/config', '.sdlc/.gitignore', '.sdlc/.gitattributes', 'AGENTS.md', 'CLAUDE.md', 'CODEOWNERS', '.github', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.github/PULL_REQUEST_TEMPLATE.md', '.github/ISSUE_TEMPLATE', '.github/ISSUE_TEMPLATE/task.md', '.github/ISSUE_TEMPLATE/break-glass.md', '.gitlab', '.gitlab/CODEOWNERS', '.gitlab/merge_request_templates', '.gitlab/merge_request_templates/Default.md', '.gitlab/issue_templates', '.gitlab/issue_templates/task.md', '.gitlab/issue_templates/break-glass.md') { NoLink $g }
   # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
   foreach ($d in 'adapters/agent/claude-code/agents', 'adapters/agent/claude-code/agents/specialists') {
     $dp = Join-Path $kit $d
@@ -210,18 +215,30 @@ if ($cmd -eq 'init') {
 
   # project files (never overwritten)
   Put 'root' (Join-Path $kit 'core/templates/AGENTS.md') 'AGENTS.md'
-  Put 'root' (Join-Path $kit 'core/templates/.github/PULL_REQUEST_TEMPLATE.md') '.github/PULL_REQUEST_TEMPLATE.md'
-  Put 'root' (Join-Path $kit 'core/templates/.github/ISSUE_TEMPLATE/task.md') '.github/ISSUE_TEMPLATE/task.md'
-  Put 'root' (Join-Path $kit 'core/templates/.github/ISSUE_TEMPLATE/break-glass.md') '.github/ISSUE_TEMPLATE/break-glass.md'
-  $hasOwners = (Test-Path -LiteralPath (TPath 'CODEOWNERS')) -or (Test-Path -LiteralPath (TPath '.github/CODEOWNERS')) -or (Test-Path -LiteralPath (TPath 'docs/CODEOWNERS'))
+  $gl = ($platform -eq 'gitlab')
+  if ($gl) {
+    Put 'root' (Join-Path $kit 'core/templates/.github/PULL_REQUEST_TEMPLATE.md') '.gitlab/merge_request_templates/Default.md'
+    # GitLab shows a template as it is: leave out GitHub's front matter
+    foreach ($f in 'task', 'break-glass') {
+      $n = 0; $fm = $false
+      $body = foreach ($l in (Get-Content -LiteralPath (Join-Path $kit "core/templates/.github/ISSUE_TEMPLATE/$f.md"))) { $n++; if ($n -eq 1 -and $l -ceq '---') { $fm = $true; continue }; if ($fm) { if ($l -ceq '---') { $fm = $false }; continue }; $l }
+      $ct = TempFile (($body -join "`n") + "`n"); Put 'root' $ct ".gitlab/issue_templates/$f.md"; Remove-Item -LiteralPath $ct -Force
+    }
+  } else {
+    Put 'root' (Join-Path $kit 'core/templates/.github/PULL_REQUEST_TEMPLATE.md') '.github/PULL_REQUEST_TEMPLATE.md'
+    Put 'root' (Join-Path $kit 'core/templates/.github/ISSUE_TEMPLATE/task.md') '.github/ISSUE_TEMPLATE/task.md'
+    Put 'root' (Join-Path $kit 'core/templates/.github/ISSUE_TEMPLATE/break-glass.md') '.github/ISSUE_TEMPLATE/break-glass.md'
+  }
+  $hasOwners = @(CoFiles $platform | Where-Object { Test-Path -LiteralPath (TPath $_) }).Count -gt 0
   if ($hasOwners) {
     Say 'SKIP   CODEOWNERS (exists)'; $script:skipped++
-    foreach ($c in '.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS') {
-      if (Test-Path -LiteralPath (TPath $c)) { if (-not (Covers (TPath $c))) { $script:todo += "add '/.sdlc/ @owner' to $c so kit changes need an owner's review" }; break }
+    foreach ($c in (CoFiles $platform)) {
+      if (Test-Path -LiteralPath (TPath $c)) { if (-not (Covers (TPath $c) $gl)) { $script:todo += "add '/.sdlc/ @owner' to $c so kit changes need an owner's review" }; break }
     }
   }
   elseif ($owners) {
     $co = (Get-Content -LiteralPath (Join-Path $kit 'core/templates/CODEOWNERS') | Where-Object { $_ -notmatch '^# Replace' } | ForEach-Object { $_.Replace('@REPLACE-ME/maintainers', $owners) }) -join "`n"
+    if ($gl) { $co = $co -creplace '(?m)^/\.github/ ', '/.gitlab/ ' }
     $ct = TempFile ($co + "`n"); Put 'root' $ct 'CODEOWNERS'; Remove-Item -LiteralPath $ct -Force
   } else { Say 'SKIP   CODEOWNERS (pass --owners @org/team)'; $script:todo += 'create CODEOWNERS with human owners (never agent accounts); re-run with --owners' }
   # agent adapters (adapters/agent/*): kit files hash-tracked in .sdlc/agents/, project files created only if absent
@@ -282,6 +299,7 @@ if ($cmd -eq 'init') {
   }
   if ($platform -eq 'github') { $script:todo += 'review then apply rulesets as a human admin: sh .sdlc/adapters/github/apply.sh plan (Git Bash)' }
   $script:todo += "mark scripts executable for Linux users: git add --chmod=+x .sdlc/hooks/* .sdlc/gates/*.sh .sdlc/adapters/*/*.sh"
+  if ($platform -eq 'gitlab') { $script:todo += 'review then apply the project settings as a human Maintainer: sh .sdlc/adapters/gitlab/apply.sh plan (Git Bash; docs/18: what each GitLab plan enforces)' }
   if ($noAdapter) { $script:todo += "set branch protection and approvals on $noAdapter by hand: no adapter exists yet" }
   $script:todo += "fill in 'Project facts' in AGENTS.md; set break_glass_users/agent_accounts in .sdlc/policy/profiles.yml"
   Write-Output "summary: created=$($script:created) updated=$($script:updated) kept=$($script:kept) skipped=$($script:skipped)"
@@ -400,10 +418,15 @@ if ($agCfgList -contains 'claude') {
 Write-Output "info team: $tmEff"
 if ($agCfgList.Count -gt 0) { Write-Output "info agents: $agCfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)" }
 $coPath = $null
-foreach ($c in '.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS') { if (Test-Path -LiteralPath (TPath $c)) { $coPath = TPath $c; break } }
+# the installed adapter decides whose CODEOWNERS rules apply
+$gl = $false; $mfPath = TPath '.sdlc/MANIFEST'; $coRel = ''
+if (Test-Path -LiteralPath $mfPath) { $gl = ((Get-Content -LiteralPath $mfPath -Raw) -match ' \.sdlc/adapters/gitlab/') }
+$pfn = if ($gl) { 'gitlab' } else { 'github' }
+foreach ($c in (CoFiles $pfn)) { if (Test-Path -LiteralPath (TPath $c)) { $coPath = TPath $c; $coRel = $c; break } }
 if ($coPath) {
   Ok 'CODEOWNERS present'
-  if (Covers $coPath) { Ok 'CODEOWNERS covers .sdlc/ (last matching rule has an owner)' } else { Bad 'CODEOWNERS does not give .sdlc/ an owner (last matching rule wins; add at the end: /.sdlc/ @owner)' }
+  if ($gl) { Write-Output "info CODEOWNERS read as GitLab does: $coRel; only rules before the first [section] count, and no '!' exclusion there" }
+  if (Covers $coPath $gl) { Ok 'CODEOWNERS covers .sdlc/ (last matching rule has an owner)' } else { Bad 'CODEOWNERS does not give .sdlc/ an owner (last matching rule wins; add at the end: /.sdlc/ @owner)' }
   $pfa = TPath '.sdlc/policy/profiles.yml'
   if (Test-Path -LiteralPath $pfa) {
     $agline = ''

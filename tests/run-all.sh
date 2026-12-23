@@ -10,6 +10,7 @@ sh tests/hooks.sh >/dev/null && ok "hook tests" || bad "hook tests"
 sh tests/gates.sh >/dev/null && ok "gate tests" || bad "gate tests"
 sh core/gates/run.sh >/dev/null 2>&1 && ok "gates pass on this repo" || bad "gates pass on this repo"
 sh tests/github-adapter.sh >/dev/null && ok "github adapter tests" || bad "github adapter tests"
+sh tests/gitlab-adapter.sh >/dev/null && ok "gitlab adapter tests (offline)" || bad "gitlab adapter tests (run: sh tests/gitlab-adapter.sh)"
 # adapter contract (ADR 0016): each gate exactly once, under satisfies or under unsupported with a reason; proven on fixtures
 sh tests/contract.sh >/dev/null && ok "adapter contract" || bad "adapter contract (run: sh tests/contract.sh)"
 sh tests/installer.sh >/dev/null && ok "installer tests (sh)" || bad "installer tests (sh)"
@@ -87,6 +88,7 @@ guard_rc() { printf '%s' "$2" | (cd "$1" && sh "$g" >/dev/null 2>&1); echo $?; }
 [ "$(guard_rc "$gfeat" '{"command":"git commit --no-verify"}')" = 2 ] && ok "guard blocks no-verify" || bad "guard blocks no-verify"
 [ "$(guard_rc "$gfeat" '{"command":"gh pr merge 1"}')" = 2 ] && ok "guard blocks merge" || bad "guard blocks merge"
 [ "$(guard_rc "$gfeat" '{"command":"GITHUB_TOKEN=t sh adapters/platform/github/apply.sh apply --yes"}')" = 2 ] && ok "guard blocks ruleset apply" || bad "guard blocks ruleset apply"
+[ "$(guard_rc "$gfeat" '{"command":"GITLAB_TOKEN=t sh adapters/platform/gitlab/apply.sh apply --yes"}')" = 2 ] && ok "guard blocks gitlab apply" || bad "guard blocks gitlab apply"
 [ "$(guard_rc "$gfeat" '{"command":"git push -u origin claude/x"}')" = 0 ] && ok "guard allows branch push" || bad "guard allows branch push"
 # regression for the red main: the guard blocks pushes while the current branch is protected (correct), and the checks above are
 # independent of the checkout the harness runs from (a harness sitting on main must still pass them)

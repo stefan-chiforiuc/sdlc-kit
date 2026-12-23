@@ -99,7 +99,7 @@ f0=$fail; fail=0
 noad() { dry "$1"; has "$o" " platform=none " && has "$o" "no $2 adapter yet" && has "$o" "approvals on $2 by hand" || bad "remote $1: expected a 'no $2 adapter' note"; }
 for u in https://dev.azure.com/o/p/_git/r git@ssh.dev.azure.com:v3/o/p/r https://org.visualstudio.com/p/_git/r org@vs-ssh.visualstudio.com:v3/o/p/r; do noad "$u" azure-devops; done
 for u in https://bitbucket.org/w/r.git git@bitbucket.org:w/r.git; do noad "$u" bitbucket; done
-for u in https://gitlab.com/g/s/r.git git@gitlab.com:g/s/r.git ssh://git@altssh.gitlab.com:443/g/r.git; do noad "$u" gitlab; done
+for u in https://gitlab.com/g/s/r.git git@gitlab.com:g/s/r.git ssh://git@altssh.gitlab.com:443/g/r.git git@gitlab.com-work:g/r.git; do plat "$u" gitlab; done
 newtarget host-real git@bitbucket.org:w/r.git; out init --owners @a/b >/dev/null; [ ! -e .sdlc/adapters ] && grep -qx 'platform=none' .sdlc/config || bad "bitbucket: adapter files or platform recorded"
 [ $fail -eq 0 ] && { ok "platform without an adapter: said plainly, nothing half-installed"; fail=$f0; }
 # re-running init from a clone whose host is unknown keeps the installed adapter tracked; an untracked leftover fails check
@@ -109,6 +109,34 @@ out init --owners @a/b --platform none >/dev/null; git add -A; o=$(out check); [
 newtarget host-extra https://github.com/a/b.git; out init --owners @a/b >/dev/null; echo x > .sdlc/adapters/github/apply.sh.bak; git add -A; o=$(out check); [ $? -ne 0 ] && has "$o" "apply.sh.bak is not tracked" && ok "extra file in an adapter folder fails check" || bad "extra adapter file not reported"
 newtarget host-refuse; for p in azure-devops bitbucket; do o=$(out init --platform $p); [ $? -ne 0 ] && has "$o" "no adapter for $p yet" && [ ! -e .sdlc ] && ok "--platform $p refused" || bad "--platform $p refused"; done
 o=$(out init --platform ../github); [ $? -ne 0 ] && has "$o" "unsupported platform" && ok "unknown --platform refused" || bad "unknown --platform refused"
+
+# 11c GitLab: its own template paths and CODEOWNERS rules
+newtarget gl1 git@gitlab.com:g/s/r.git; mkdir -p .github; echo '* @a/b' > .github/CODEOWNERS; o=$(out init --owners @g/humans); [ $? -eq 0 ] && has "$o" "gitlab/apply.sh plan" && ok "gitlab init points to the adapter" || bad "gitlab init"
+for f in apply.sh lib.sh audit-issue.sh manifest.yml; do cmp -s "$root/adapters/platform/gitlab/$f" ".sdlc/adapters/gitlab/$f" || bad "gitlab adapter file $f"; done
+[ -f .gitlab/merge_request_templates/Default.md ] && [ -f .gitlab/issue_templates/break-glass.md ] && [ ! -e .github/PULL_REQUEST_TEMPLATE.md ] && ok "gitlab templates in GitLab's folders" || bad "gitlab templates"
+[ "$(head -1 .gitlab/issue_templates/task.md)" = "## Goal" ] && ! grep -q '^---' .gitlab/issue_templates/break-glass.md && grep -q 'Follow-up review due' .gitlab/issue_templates/break-glass.md && ok "GitHub front matter left out" || bad "front matter in a GitLab template"
+grep -q '^/.gitlab/ .*@g/humans' CODEOWNERS && ! grep -q '^/.github/' CODEOWNERS && ok "gitlab: .github/CODEOWNERS is ignored, a root file is created" || bad "gitlab CODEOWNERS creation"
+git add -A; o=$(out check); [ $? -eq 0 ] && has "$o" "read as GitLab does: CODEOWNERS;" && ok "gitlab check passes" || { bad "gitlab check"; echo "$o" | grep FAIL; }
+f0=$fail; fail=0
+cov() { printf '%b' "$1" > CODEOWNERS; o=$(out check); if has "$o" "CODEOWNERS covers .sdlc/"; then r=yes; else r=no; fi; [ $r = "$2" ] || bad "gitlab CODEOWNERS $1: expected $2"; }
+cov '* @a\n' yes
+cov '/.sdlc/ @a\n[Docs]\n/.sdlc/\n' yes
+cov '[Kit]\n/.sdlc/ @a\n' no
+cov '^[Kit] @a\n/.sdlc/\n' no
+for h in '[Broken' '^[Broken' '[]' '[ ]' ' [Indented]' '[Docs]]' '[Docs][x]' '[Docs]x'; do cov "* @a\n$h\n*\n" no; done
+for h in '[Docs]' '^[My docs]' '[Docs][2] @a @g/s' '[Docs] @a\r'; do cov "* @a\n$h\n*\n" yes; done
+cov '* @a\n!/.sdlc/\n' no
+cov '* @a\n!*.sh\n/.sdlc/ @a\n' no
+cov '* @a\n[X]\n!/.sdlc/\n' yes
+cov '/.sdlc/** @a\n' no
+cov '/.sdlc @a\n' no
+cov '* @a\n/.sdlc/**\n' no
+[ $fail -eq 0 ] && { ok "gitlab CODEOWNERS coverage: sections, exclusions, one-level globs"; fail=$f0; }
+rm CODEOWNERS; echo '* @a' > .gitlab/CODEOWNERS; o=$(out check); [ $? -eq 0 ] && has "$o" "does: .gitlab/CODEOWNERS;" && ok "gitlab: .gitlab/CODEOWNERS is read" || bad "gitlab: .gitlab/CODEOWNERS"
+rm .gitlab/CODEOWNERS; o=$(out check); [ $? -ne 0 ] && has "$o" "CODEOWNERS missing" && ok "gitlab: .github/CODEOWNERS alone fails check" || bad "gitlab: .github/CODEOWNERS accepted"
+sed -i 's/^  agent_accounts:.*/  agent_accounts: [bot]/' .sdlc/policy/profiles.yml; printf '* @a\n[My docs][2] @bot\n' > CODEOWNERS
+o=$(out check); has "$o" "agent account bot is a code owner" && ok "gitlab: agent as a section's default owner is found" || bad "gitlab: agent section owner missed"
+newtarget gl2 https://gitlab.com/g/r.git; mkdir "$tmp/gl-else"; ln -s "$tmp/gl-else" .gitlab; o=$(out init --owners @a/b); [ $? -ne 0 ] && has "$o" "symlink" && [ -z "$(ls "$tmp/gl-else")" ] && [ ! -e .sdlc ] && ok "gitlab: symlinked .gitlab refused before writing" || bad "gitlab: symlinked .gitlab"
 
 # 12 kit update flow with a copied kit
 k="$tmp/kit"; mkdir "$k"; cp -R "$root/core" "$root/adapters" "$root/generator" "$root/installer" "$root/VERSION" "$k/"

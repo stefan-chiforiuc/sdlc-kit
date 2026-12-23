@@ -1,6 +1,6 @@
 #!/bin/sh
 # SDLC kit installer (Linux, Git Bash). Needs only sh, git, and sha256sum (or shasum).
-# Usage: sh installer/sdlc.sh init|check [--target DIR] [--profile team|small|solo] [--platform github|none]
+# Usage: sh installer/sdlc.sh init|check [--target DIR] [--profile team|small|solo] [--platform github|gitlab|none]
 #          [--agent claude,copilot,cursor,codex] [--owners @org/team] [--team core|full|none] [--license none] [--dry-run] [--force] [--no-hooks]
 # init is non-destructive: your files are never overwritten; kit files in .sdlc/ are updated only if you have not modified them.
 kit=$(cd "$(dirname "$0")/.." && pwd)
@@ -9,15 +9,21 @@ nl='
 '
 valid() { case "$1" in *"$nl"*) return 1 ;; esac; printf '%s' "$1" | grep -Eq "$2"; }
 # CODEOWNERS is last-match-wins: the last rule that matches .sdlc/ must have an owner
-covers() { awk '
+# covers FILE [1 = GitLab]. GitLab: only rules before the first [Section] count, a directory rule must end in "/". A "!" exclusion fails closed,
+# and so does a malformed heading: GitLab ignores it and adds the entries below it to the rules above
+covers() { awk -v gl="${2:-0}" '
   # codeowners-rule
   { sub(/\r$/, "") }
+  gl && /^\^?\[[^]]*[A-Za-z0-9][^]]*\](\[[0-9]+\])?([[:space:]]+[@A-Za-z0-9_.\/+ \t-]*)?$/ { exit }
+  gl && /^[[:space:]]*(!|\^?\[)/ { excl=1; next }
   !/^[[:space:]]*#/ && NF { p=$1; o=($2 ~ /^@./) ? 1 : 0
-    if (p=="*" || p ~ /^(\*\*\/|\/)?\.sdlc(\/(\*\*)?)?$/) { seen=1; last=o; narrow=0 }
-    else if (p ~ /^(\*\*\/|\/)?\.sdlc\// && !o) narrow=1 }
-  END { exit !(seen && last && !narrow) }
+    if (p=="*" || (p ~ /^(\*\*\/|\/)?\.sdlc(\/(\*\*)?)?$/ && (!gl || p ~ /\/$/))) { seen=1; last=o; narrow=0 }
+    else if (p ~ /^(\*\*\/|\/)?\.sdlc(\/|$)/ && !o) narrow=1 }
+  END { exit !(seen && last && !narrow && !excl) }
   # codeowners-rule-end
   ' "$1"; }
+# where each platform looks for CODEOWNERS, first match wins
+co_files() { if [ "$1" = gitlab ]; then echo "CODEOWNERS docs/CODEOWNERS .gitlab/CODEOWNERS"; else echo ".github/CODEOWNERS CODEOWNERS docs/CODEOWNERS"; fi; }
 has_owner() { awk -v a="$2" '{ sub(/\r$/, "") } !/^[[:space:]]*#/ { for (i=2;i<=NF;i++) if (tolower($i)==tolower(a)) f=1 } END { exit !f }' "$1"; }
 has_agent() { case ",$agent," in *",$1,"*) return 0 ;; esac; return 1; }
 # remote_host URL: lower-case host of a remote (https://, ssh://, git@host:path); empty for local paths. The host decides, never the path.
@@ -136,7 +142,7 @@ if [ "$cmd" = init ]; then
   [ -z "$pnote" ] || echo "$pnote"
   [ -z "$noadapter" ] || echo "NOTE: origin is on $noadapter, but this kit has no $noadapter adapter yet: no server-side gate is configured (docs/17)"
 
-  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/skills/sdlc-tailor .claude/skills/sdlc-tailor/SKILL.md .sdlc/generator .sdlc/generator/inspect.sh .sdlc/generator/procedure.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/team .sdlc/team/roles.yml .sdlc/team/lanes.yml .sdlc/team/specialists.yml .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md; do nolink "$g"; done
+  for g in .claude .claude/settings.json .claude/skills .claude/skills/pr-ready .claude/skills/pr-ready/SKILL.md .claude/skills/verify-tool .claude/skills/verify-tool/SKILL.md .claude/skills/sdlc-tailor .claude/skills/sdlc-tailor/SKILL.md .sdlc/generator .sdlc/generator/inspect.sh .sdlc/generator/procedure.md .claude/agents .claude/agents/gate-reviewer.md .cursor .cursor/rules .cursor/rules/sdlc.mdc .github/copilot-instructions.md .sdlc/agents .sdlc/team .sdlc/team/roles.yml .sdlc/team/lanes.yml .sdlc/team/specialists.yml .sdlc/release .sdlc/release/allowed_signers .sdlc .sdlc/MANIFEST .sdlc/config .sdlc/.gitignore .sdlc/.gitattributes AGENTS.md CLAUDE.md CODEOWNERS .github .github/CODEOWNERS docs/CODEOWNERS .github/PULL_REQUEST_TEMPLATE.md .github/ISSUE_TEMPLATE .github/ISSUE_TEMPLATE/task.md .github/ISSUE_TEMPLATE/break-glass.md .gitlab .gitlab/CODEOWNERS .gitlab/merge_request_templates .gitlab/merge_request_templates/Default.md .gitlab/issue_templates .gitlab/issue_templates/task.md .gitlab/issue_templates/break-glass.md; do nolink "$g"; done
   # team agent and specialist files: names come from the kit, so a symlink there is refused before anything is written
   for f in "$kit"/adapters/agent/claude-code/agents/*.md "$kit"/adapters/agent/claude-code/agents/specialists/*.md; do [ -f "$f" ] && nolink ".claude/agents/$(basename "$f")"; done
   # --- managed kit files (.sdlc/)
@@ -167,13 +173,26 @@ if [ "$cmd" = init ]; then
 
   # --- project files (never overwritten)
   put root "$kit/core/templates/AGENTS.md" "AGENTS.md"
-  put root "$kit/core/templates/.github/PULL_REQUEST_TEMPLATE.md" ".github/PULL_REQUEST_TEMPLATE.md"
-  put root "$kit/core/templates/.github/ISSUE_TEMPLATE/task.md" ".github/ISSUE_TEMPLATE/task.md"
-  put root "$kit/core/templates/.github/ISSUE_TEMPLATE/break-glass.md" ".github/ISSUE_TEMPLATE/break-glass.md"
-  if [ -e "$target/CODEOWNERS" ] || [ -e "$target/.github/CODEOWNERS" ] || [ -e "$target/docs/CODEOWNERS" ]; then say "SKIP   CODEOWNERS (exists)"; skipped=$((skipped+1))
-    for c in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { covers "$target/$c" || add_todo "add '/.sdlc/ @owner' to $c so kit changes need an owner's review"; break; }; done
+  if [ "$platform" = gitlab ]; then
+    put root "$kit/core/templates/.github/PULL_REQUEST_TEMPLATE.md" ".gitlab/merge_request_templates/Default.md"
+    # GitLab shows a template as it is: leave out GitHub's front matter
+    for f in task break-glass; do
+      ct=$(mktemp) && awk '{ sub(/\r$/, "") } NR==1 && $0=="---" { fm=1; next } fm { if ($0=="---") fm=0; next } { print }' "$kit/core/templates/.github/ISSUE_TEMPLATE/$f.md" > "$ct"
+      put root "$ct" ".gitlab/issue_templates/$f.md"; rm -f "$ct"
+    done
+  else
+    put root "$kit/core/templates/.github/PULL_REQUEST_TEMPLATE.md" ".github/PULL_REQUEST_TEMPLATE.md"
+    put root "$kit/core/templates/.github/ISSUE_TEMPLATE/task.md" ".github/ISSUE_TEMPLATE/task.md"
+    put root "$kit/core/templates/.github/ISSUE_TEMPLATE/break-glass.md" ".github/ISSUE_TEMPLATE/break-glass.md"
+  fi
+  gl=0; [ "$platform" != gitlab ] || gl=1
+  hasco=""; for c in $(co_files "$platform"); do [ -e "$target/$c" ] && hasco=1; done
+  if [ -n "$hasco" ]; then say "SKIP   CODEOWNERS (exists)"; skipped=$((skipped+1))
+    for c in $(co_files "$platform"); do [ -f "$target/$c" ] && { covers "$target/$c" $gl || add_todo "add '/.sdlc/ @owner' to $c so kit changes need an owner's review"; break; }; done
   elif [ -n "$owners" ]; then
-    ct=$(mktemp) && sed "s#@REPLACE-ME/maintainers#$owners#" "$kit/core/templates/CODEOWNERS" | grep -v '^# Replace' > "$ct"; put root "$ct" "CODEOWNERS"; rm -f "$ct"
+    ct=$(mktemp) && sed "s#@REPLACE-ME/maintainers#$owners#" "$kit/core/templates/CODEOWNERS" | grep -v '^# Replace' > "$ct"
+    if [ $gl -eq 1 ]; then sed 's#^/\.github/ #/.gitlab/ #' "$ct" > "$ct.gl" && mv "$ct.gl" "$ct"; fi
+    put root "$ct" "CODEOWNERS"; rm -f "$ct"
   else say "SKIP   CODEOWNERS (pass --owners @org/team)"; add_todo "create CODEOWNERS with human owners (never agent accounts); re-run with --owners"; fi
   # --- agent adapters (adapters/agent/*): kit files are hash-tracked in .sdlc/agents/, project files created only if absent
   if has_agent claude; then
@@ -222,6 +241,7 @@ if [ "$cmd" = init ]; then
     [ "$license" = none ] && echo "license=none" >> "$target/.sdlc/config"
   fi
   [ "$platform" = github ] && add_todo "review then apply rulesets as a human admin: sh .sdlc/adapters/github/apply.sh plan"
+  [ "$platform" = gitlab ] && add_todo "review then apply the project settings as a human Maintainer: sh .sdlc/adapters/gitlab/apply.sh plan (docs/18: what each GitLab plan enforces)"
   [ -z "$noadapter" ] || add_todo "set branch protection and approvals on $noadapter by hand: no adapter exists yet"
   add_todo "fill in 'Project facts' in AGENTS.md; set break_glass_users/agent_accounts in .sdlc/policy/profiles.yml"
   echo "summary: created=$created updated=$updated kept=$kept skipped=$skipped"
@@ -288,10 +308,13 @@ if [ "$cmd" = check ]; then
   case ",$ag_cfg," in *",claude,"*) if grep -q 'agents/claude-code/audit\.sh' "$target/.claude/settings.json" 2>/dev/null; then echo "info agent audit hook: wired"; else echo "info agent audit hook: not wired (optional; see docs/12-release-audit.md)"; fi ;; esac
   echo "info team: $tm"
   [ -n "$ag_cfg" ] && [ "$ag_cfg" != none ] && echo "info agents: $ag_cfg (user-level settings or flags can still disable hooks; use managed settings for org enforcement)"
-  co=""; for c in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do [ -f "$target/$c" ] && { co="$target/$c"; break; }; done
+  # the installed adapter decides whose CODEOWNERS rules apply
+  gl=0; pfn=github; grep -q ' \.sdlc/adapters/gitlab/' "$manifest" 2>/dev/null && { gl=1; pfn=gitlab; }
+  co=""; for c in $(co_files $pfn); do [ -f "$target/$c" ] && { co="$target/$c"; break; }; done
   if [ -n "$co" ]; then
     ok "CODEOWNERS present"
-    covers "$co" && ok "CODEOWNERS covers .sdlc/ (last matching rule has an owner)" || bad "CODEOWNERS does not give .sdlc/ an owner (last matching rule wins; add at the end: /.sdlc/ @owner)"
+    [ $gl -eq 0 ] || echo "info CODEOWNERS read as GitLab does: ${co#"$target"/}; only rules before the first [section] count, and no '!' exclusion there"
+    covers "$co" $gl && ok "CODEOWNERS covers .sdlc/ (last matching rule has an owner)" || bad "CODEOWNERS does not give .sdlc/ an owner (last matching rule wins; add at the end: /.sdlc/ @owner)"
     pfa="$target/.sdlc/policy/profiles.yml"
     agline=$(sed -n 's/^  agent_accounts:[[:space:]]*//p' "$pfa" 2>/dev/null | sed 's/[[:space:]]*#.*$//' | head -1)
     case "$agline" in

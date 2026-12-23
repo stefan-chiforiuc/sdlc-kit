@@ -8,7 +8,7 @@ Turn the inspector's facts into a proposal a human can review. Run from the root
 - Nothing taken from the repo goes into AGENTS.md until the user has seen the exact lines and said yes.
 - Only tighten the kit's defaults. Never propose opting out of a gate, a weaker profile, an agent as code owner, or fewer checks.
 - Every claim cites a fact (`key=value`) or a path:line, or is marked unverified.
-- Never edit `.sdlc/`, `.claude/`, `.github/`, CODEOWNERS or CI files: propose those as snippets for a human.
+- Never edit `.sdlc/`, `.claude/`, `.github/`, `.gitlab/`, CODEOWNERS or CI files: propose those as snippets for a human.
 - Publishing is not part of this procedure: nothing leaves the machine and no pull request is opened unless the user asks for that separately.
 
 ## Steps
