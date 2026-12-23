@@ -164,6 +164,27 @@ done <"$t/cmds"
 [ "$(wc -l <"$t/cmds")" -ge 3 ] && [ -z "$blocked" ] && ok "the guard allows the rubric's commands" || bad "rubric commands blocked or not found:$blocked"
 grep -qF 'git rev-parse --git-path hooks' "$P" && git config core.hooksPath .sdlc/hooks && [ "$(git rev-parse --git-path hooks)" = .sdlc/hooks ] && ok "the hooks command reports the kit hooks path" || bad "hooks path command"
 
+# package.json: only keys of the top-level "scripts" object, also on one line
+repo pj || exit 1
+printf '{"scripts":{"lint":"echo ${X}"},"dependencies":{"build":"1"},"x":{"scripts":{"test":"no"}}}\n' | put package.json; commit init; run pj
+want "one-line package.json" candidate.lint=package.json:1
+has candidate.build=package.json:1 || has candidate.test=package.json:1 && bad "a key outside scripts became a command" || ok "keys outside scripts are not commands"
+
+# a blobless clone is not completed over the network, and a bare or .git directory is refused
+repo src || exit 1; echo '/.sdlc/ @o' | put CODEOWNERS; commit init; git config uploadpack.allowFilter true
+git clone -q --no-checkout --filter=blob:none "file://$t/src" "$t/partial" 2>/dev/null
+missing() { git -C "$t/partial" rev-list --objects --all --missing=print | grep -c '^?'; }
+n=$(missing); run partial
+[ "$n" -gt 0 ] && [ $rc -ne 0 ] && [ -z "$out" ] && [ "$(missing)" = "$n" ] && ok "a partial clone fails and nothing is fetched" || bad "partial clone: missing=$n rc=$rc"
+miss=; for x in GIT_NO_LAZY_FETCH=1 'GIT_ALLOW_PROTOCOL=;' core.fsmonitor=false; do grep -qF -- "$x" "$I" || miss="$miss $x"; done
+[ -z "$miss" ] && ok "lazy-fetch and fsmonitor barriers present (text check)" || bad "inspector lost barriers:$miss"
+run src/.git; a=$rc$out; git clone -q --bare "$t/src" "$t/bare.git" 2>/dev/null; run bare.git
+[ "${a%%[!0-9]*}" != 0 ] && [ $rc -ne 0 ] && [ -z "$out" ] && ok "refuses a .git or bare directory" || bad "git directory accepted"
+
+# installer and inspector apply the same CODEOWNERS rule
+rule() { sed -n '/# codeowners-rule$/,/# codeowners-rule-end$/p' "$1" | sed '1d;$d' | sed 's/^ *//'; }
+[ -n "$(rule "$I")" ] && [ "$(rule "$I")" = "$(rule "$root/installer/sdlc.sh")" ] && ok "CODEOWNERS rule matches the installer" || bad "CODEOWNERS rules differ"
+
 # the installer and the inspector know the same stack markers
 a=$(sed -n 's/^ *for m in \(package\.json:node.*\); do$/\1/p' "$root/installer/sdlc.sh"); b=$(sed -n 's/^ *for m in \(package\.json:node.*\); do$/\1/p' "$I")
 [ -n "$a" ] && [ "$a" = "$b" ] && ok "stack markers match the installer" || bad "stack markers differ"

@@ -150,7 +150,8 @@ case "$1" in
       [ "$aw" -ge "$wait" ] && ok "environment $e: wait_timer $aw min (>= $wait)" || bad "environment $e: wait_timer $aw min is below $wait"
       ehas '"deployment_branch_policy":\{"protected_branches":true,"custom_branch_policies":false\}' && ok "environment $e: only protected branches can deploy" || bad "environment $e: deployments are not limited to protected branches"
     done
-    f=""; [ -f CODEOWNERS ] && f=CODEOWNERS; [ -z "$f" ] && [ -f .github/CODEOWNERS ] && f=.github/CODEOWNERS
+    # GitHub uses the first of these that exists
+    f=""; for c in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do [ -f "$c" ] && { f=$c; break; }; done
     if [ -n "$f" ]; then
       co=0; for u in $SDLC_AGENT_ACCOUNTS; do grep -Eqi "@$u([[:space:]]|$)" "$f" && { bad "agent $u in CODEOWNERS"; co=1; }; done
       [ $co -eq 0 ] && ok "CODEOWNERS present, no agents"

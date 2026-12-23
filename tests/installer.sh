@@ -176,6 +176,23 @@ newtarget t24c https://github.com/acme/app.git; mkdir -p .sdlc "$tmp/elsewhere";
 o=$(out init --owners @a/b 2>&1); [ $? -ne 0 ] && [ -z "$(ls "$tmp/elsewhere")" ] && ok "symlinked .sdlc/generator refused" || bad "wrote through .sdlc/generator link"
 newtarget t24d https://github.com/acme/app.git; mkdir -p .claude/skills "$tmp/elsewhere2"; ln -s "$tmp/elsewhere2" .claude/skills/sdlc-tailor
 o=$(out init --owners @a/b --agent claude 2>&1); [ $? -ne 0 ] && [ -z "$(ls "$tmp/elsewhere2")" ] && ok "symlinked tailor skill dir refused" || bad "wrote through skill link"
+# CODEOWNERS coverage matches what GitHub enforces
+newtarget t24e https://github.com/acme/app.git; out init --owners @a/b >/dev/null; git add -A
+cov() { printf '%b' "$1" > CODEOWNERS; o=$(out check); if has "$o" "CODEOWNERS covers .sdlc/"; then r=yes; else r=no; fi; [ $r = "$2" ] || bad "CODEOWNERS $1: expected $2"; }
+f0=$fail; fail=0
+cov '/.sdlc/ dev@example.com\n' no
+cov '**/.sdlc/ @a/b\n' yes
+cov '/.sdlc/ @a/b\r\n' yes
+cov '/.sdlc/ @a/b\r\n/.sdlc/\r\n' no
+cov '/.sdlc/ @a/b\n/.sdlc/config\n' no
+cov '/.sdlc/ @a/b\n.sdlc/policy/\n' no
+cov '/.sdlc/config\n/.sdlc/ @a/b\n' yes
+cov '/.sdlc/ @a/b\n/docs/\n' yes
+[ $fail -eq 0 ] && { ok "CODEOWNERS coverage: emails refused, **/, CRLF, ownerless narrower rules"; fail=$f0; }
+sed -i 's/^  agent_accounts:.*/  agent_accounts: [bot]/' .sdlc/policy/profiles.yml
+printf '/.sdlc/ @bot\r\n' > CODEOWNERS; o=$(out check); has "$o" "agent account bot is a code owner" && ok "CRLF does not hide an agent owner" || bad "CRLF hid an agent owner"
+echo '* @a/b' > CODEOWNERS; mkdir -p .github; echo '/src/ @a/b' > .github/CODEOWNERS; o=$(out check)
+has "$o" "does not give .sdlc/ an owner" && ok "check reads .github/CODEOWNERS first, as GitHub does" || bad "root CODEOWNERS masked .github/"
 # the symlink preflight names every entry separately (a missing space once merged two)
 grep -q '^  for g in .* \.claude/agents \.claude/agents/gate-reviewer\.md ' "$I" && ok "preflight list intact" || bad "preflight list corrupted"
 
